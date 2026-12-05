@@ -1,5 +1,6 @@
 import { Matter } from '../model/Types';
 import { MatterStore } from '../store/MatterStore';
+import { CardInstance } from '../domain/CardConfig';
 
 export interface CardBindingData {
   formId: string;
@@ -25,9 +26,9 @@ export interface CardBindingData {
   row3Color: string;
 }
 
-export function createCardBindingData(store: MatterStore, formId: string = ''): CardBindingData {
-  const summaryMatters = store.selectedSummaryCardMatters();
-  const primaryMatter = store.selectedSingleCardMatter();
+export function createCardBindingData(store: MatterStore, formId: string = '', card?: CardInstance): CardBindingData {
+  const summaryMatters = cardSummaryMatters(store, card);
+  const primaryMatter = cardPrimaryMatter(store, card);
   const title = primaryMatter ? primaryMatter.title : '事项';
   const matterId = primaryMatter ? primaryMatter.id : '';
   const primary = primaryMatter ? store.cardPrimaryText(primaryMatter) : '暂无事项';
@@ -59,6 +60,27 @@ export function createCardBindingData(store: MatterStore, formId: string = ''): 
     row3Primary: rowPrimary(store, summaryMatters, 2),
     row3Color: rowColor(store, summaryMatters, 2)
   };
+}
+
+function cardPrimaryMatter(store: MatterStore, card?: CardInstance): Matter | undefined {
+  if (card && card.config.matterId) {
+    const targetId = card.config.matterId;
+    const found = store.activeMatters().find((matter: Matter) => matter.id === targetId);
+    if (found) return found;
+  }
+  return store.selectedSingleCardMatter();
+}
+
+function cardSummaryMatters(store: MatterStore, card?: CardInstance): Matter[] {
+  if (card && card.config.matterIds && card.config.matterIds.length > 0) {
+    const targetIds = card.config.matterIds;
+    const active = store.activeMatters();
+    const result = targetIds
+      .map((id: string) => active.find((matter: Matter) => matter.id === id))
+      .filter((matter: Matter | undefined) => matter !== undefined) as Matter[];
+    if (result.length > 0) return result.slice(0, 3);
+  }
+  return store.selectedSummaryCardMatters();
 }
 
 function rowTitle(store: MatterStore, matters: Matter[], index: number): string {

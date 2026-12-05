@@ -1,9 +1,10 @@
 import { Want } from '@kit.AbilityKit';
 import { FormExtensionAbility, formBindingData, formInfo, formProvider } from '@kit.FormKit';
+import { CardInstance } from '../domain/CardConfig';
 import { MatterStore } from '../store/MatterStore';
 import { createCardBindingData } from '../widget/CardData';
-import { refreshKnownCards } from '../widget/CardRefresh';
 import { matterErrorMessage } from '../domain/MatterSnapshot';
+import { CardServices } from '../application/CardServices';
 
 interface CardEventPayload {
   message?: string;
@@ -22,7 +23,7 @@ export default class EntryFormAbility extends FormExtensionAbility {
 
   onAddForm(want: Want): formBindingData.FormBindingData {
     const formId = this.extractFormId(want);
-    this.synchronize(formId);
+    this.synchronize(formId, undefined, this.extractFormName(want));
     const initial = createCardBindingData(this.store, formId);
     initial.secondary = '正在读取事项';
     return formBindingData.createFormBindingData(initial);
@@ -47,16 +48,22 @@ export default class EntryFormAbility extends FormExtensionAbility {
   private async remove(formId: string): Promise<void> {
     try {
       await this.store.init(this.context);
-      await this.store.removeCardForm(formId);
+      const cards = CardServices.get(this.context);
+      await cards.init();
+      await cards.remove(formId);
     } catch (error) {
       console.error('ToDone 卡片移除尚未保存');
     }
   }
 
-  private async synchronize(formId: string, event?: CardEvent): Promise<void> {
+  private async synchronize(formId: string, event?: CardEvent, formName: string = ''): Promise<void> {
+    const cards = CardServices.get(this.context);
+    let card: CardInstance | null = null;
     try {
       await this.store.init(this.context);
-      if (!this.store.cardFormIds().includes(formId)) await this.store.rememberCardForm(formId);
+      await cards.init();
+      await cards.ensureRegistered(formId, formName);
+      card = await cards.get(formId);
       if (event && event.matterId) {
         if (event.action === 'record') {
           await this.store.addEventRecord(event.matterId, undefined, event.operationId);
@@ -65,16 +72,14 @@ export default class EntryFormAbility extends FormExtensionAbility {
         }
       }
     } catch (error) {
-      const data = createCardBindingData(this.store, formId);
+      const data = createCardBindingData(this.store, formId, card ?? undefined);
       data.saveError = matterErrorMessage(error as Error);
       await formProvider.updateForm(formId, formBindingData.createFormBindingData(data)).catch(() => {
         console.error('ToDone 卡片错误提示更新失败');
       });
       return;
     }
-    await formProvider.updateForm(formId, formBindingData.createFormBindingData(createCardBindingData(this.store, formId)))
-      .catch(() => { console.error('ToDone 数据已保存，当前卡片刷新待重试'); });
-    refreshKnownCards(this.store);
+    await cards.refreshAll(this.store);
   }
 
   private extractFormId(want: Want): string {
@@ -83,6 +88,18 @@ export default class EntryFormAbility extends FormExtensionAbility {
       return '';
     }
     const value = params[formInfo.FormParam.IDENTITY_KEY];
+    if (value === undefined || value === null) {
+      return '';
+    }
+    return `${value}`;
+  }
+
+  private extractFormName(want: Want): string {
+    const params = want.parameters;
+    if (!params) {
+      return '';
+    }
+    const value = params[formInfo.FormParam.NAME_KEY];
     if (value === undefined || value === null) {
       return '';
     }

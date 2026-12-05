@@ -125,7 +125,7 @@ export struct HomeScreen {
       await MatterServices.initialize(getContext(this) as common.UIAbilityContext);
       this.matterReadError = '';
       this.matterRevision++;
-      MatterServices.requestCardRefresh();
+      MatterServices.requestCardRefresh().catch(() => {});
     } catch (error) {
       this.matterReadError = matterErrorMessage(error as Error);
     } finally {

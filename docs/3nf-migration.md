@@ -15,7 +15,7 @@
 
 1. **对外契约不变**：`read()` / `compareAndSwap()` 签名不动，`TransactionalMatterRepository` 的并发与幂等逻辑尽量少改，内部实现逐阶段替换。
 2. **每阶段独立可回退**：迁移前备份 + 迁移标记 + 旧数据只读保留一个版本，出问题可回退，不跨阶段顺手重构。
-3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 114 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
+3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 119 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
 
 ## 阶段总览
 
@@ -60,7 +60,16 @@
 - [EntryFormAbility.ets](../app/entry/src/main/ets/entryformability/EntryFormAbility.ets)、[CardRefresh.ets](../app/entry/src/main/ets/widget/CardRefresh.ets)、[CardData.ets](../app/entry/src/main/ets/widget/CardData.ets)、[WidgetPreview.ets](../app/entry/src/main/ets/pages/WidgetPreview.ets) 改走 `CardRepository`；加删卡片不再写 `matter_state`、不再递增事项 revision。
 - `AppState` 三个字段保留一个版本只读，等阶段 6 再删。
 
-**验收**：加删卡片后事项 revision 不变；卡片显示正常；新增卡片 CRUD 测试。
+**已落地（2026-12-05）**：
+
+- 新增 [CardConfig.ets](../app/entry/src/main/ets/domain/CardConfig.ets)：卡片类型、配置解析/序列化、最多 3 个汇总选择、旧卡种子，纯逻辑可移植。
+- 新增 [CardRepository.ets](../app/entry/src/main/ets/contracts/CardRepository.ets)、[RdbCardPersistence.ets](../app/entry/src/main/ets/store/RdbCardPersistence.ets)：同库 `card_instance` 表，`SchemaMigrator` 版本 1 建表；增删卡片不再写 `matter_state`。
+- 新增 [CardServices.ets](../app/entry/src/main/ets/application/CardServices.ets)：卡片初始化、旧 `cardFormIds` 迁移（preferences 标记 `todone_card_migrated_v1`）、全局批量选择、逐卡刷新。
+- `EntryFormAbility` 的加卡/删卡/刷新改走 `CardServices`；`CardData` 支持按 `CardInstance` 渲染；`CardRefresh` 返回 `{requested, succeeded, failed}`；`MatterServices.requestCardRefresh` 改 async。
+- `WidgetPreview` 保留现有全局选择交互，但改为批量更新所有对应卡；`AppState` 三个字段仍保留只读兼容。
+- 新增 `tests/card-config.test.mjs`，`check-ci` 现为 119 项全通过。
+
+**验收**：卡片表与旧卡迁移逻辑的可移植测试通过；加删卡片已不再走事项快照（代码路径已改）。**剩余**：ArkTS 编译、模拟器/真机确认加删卡片后事项 revision 不变、卡片显示正常；设备侧卡片 CRUD 测试待补；一卡一配与独立分页留到后续阶段。
 
 ## 阶段 2 — 提交引擎改造（核心，风险最高）
 

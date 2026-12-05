@@ -7,11 +7,14 @@ after(() => bundle.close());
 const { LATEST_SCHEMA_VERSION, SCHEMA_MIGRATIONS, SCHEMA_VERSION_BASE, pendingSchemaMigrations } =
   bundle.modules['domain/SchemaMigrations'];
 
-test('阶段 0 基线版本为 0，暂无迁移步骤', () => {
+test('阶段 1 基线版本为 1，包含 card_instance 迁移', () => {
   assert.equal(SCHEMA_VERSION_BASE, 0);
-  assert.equal(LATEST_SCHEMA_VERSION, 0);
-  assert.deepEqual(SCHEMA_MIGRATIONS, []);
-  assert.deepEqual(pendingSchemaMigrations(SCHEMA_MIGRATIONS, 0), []);
+  assert.equal(LATEST_SCHEMA_VERSION, 1);
+  assert.equal(SCHEMA_MIGRATIONS.length, 1);
+  assert.equal(SCHEMA_MIGRATIONS[0].version, 1);
+  assert.equal(SCHEMA_MIGRATIONS[0].name, 'card_instance');
+  assert.deepEqual(pendingSchemaMigrations(SCHEMA_MIGRATIONS, 0).map(step => step.version), [1]);
+  assert.deepEqual(pendingSchemaMigrations(SCHEMA_MIGRATIONS, 1), []);
 });
 
 test('pendingSchemaMigrations 只返回高于当前版本的步骤并升序排列', () => {

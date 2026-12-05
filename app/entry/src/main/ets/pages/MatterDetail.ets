@@ -3,6 +3,7 @@ import { dateSummary } from '../common/DateFormat';
 import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
 import { MatterServices } from '../application/MatterServices';
+import { CardRefreshResult } from '../widget/CardRefresh';
 import { formatDateTime } from '../common/DateFormat';
 import {
   Colors,
@@ -93,8 +94,11 @@ struct MatterDetail {
   }
 
   private refreshCards(action: string): void {
-    const result = MatterServices.requestCardRefresh(action);
-    this.getUIContext().getPromptAction().showToast({ message: result.message, duration: 1500 });
+    MatterServices.requestCardRefresh(action).then((result: CardRefreshResult) => {
+      this.getUIContext().getPromptAction().showToast({ message: result.message, duration: 1500 });
+    }).catch(() => {
+      this.getUIContext().getPromptAction().showToast({ message: '卡片刷新请求未完成，请稍后重试', duration: 1500 });
+    });
   }
 
   private hasCurrentMatter(): boolean {

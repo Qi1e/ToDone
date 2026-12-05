@@ -5,10 +5,25 @@ export interface SchemaMigrationStep {
   statements: string[];
 }
 
-// 当前 schema 基线：matter_state 单行快照，尚无分表迁移。
+// 当前 schema 基线：matter_state 单行快照；阶段 1 增加独立卡片表。
 export const SCHEMA_VERSION_BASE: number = 0;
-export const LATEST_SCHEMA_VERSION: number = 0;
-export const SCHEMA_MIGRATIONS: SchemaMigrationStep[] = [];
+export const LATEST_SCHEMA_VERSION: number = 1;
+export const SCHEMA_MIGRATIONS: SchemaMigrationStep[] = [
+  {
+    version: 1,
+    name: 'card_instance',
+    statements: [
+      'CREATE TABLE IF NOT EXISTS card_instance (' +
+      'form_id TEXT PRIMARY KEY, ' +
+      'form_name TEXT NOT NULL, ' +
+      'card_type TEXT NOT NULL, ' +
+      'config_json TEXT NOT NULL, ' +
+      'revision INTEGER NOT NULL, ' +
+      'created_at INTEGER NOT NULL, ' +
+      'updated_at INTEGER NOT NULL)'
+    ]
+  }
+];
 
 export function pendingSchemaMigrations(steps: SchemaMigrationStep[], currentVersion: number): SchemaMigrationStep[] {
   return steps.filter((step: SchemaMigrationStep) => step.version > currentVersion)
