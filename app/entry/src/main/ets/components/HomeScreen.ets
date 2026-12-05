@@ -20,6 +20,7 @@ import { firstVisibleTimelineOccurrence } from '../domain/TimelineRecurrence';
 
 import { MatterServices } from '../application/MatterServices';
 import { MatterStore } from '../store/MatterStore';
+import { BackupService } from '../application/BackupService';
 import { matterErrorMessage } from '../domain/MatterSnapshot';
 import { MatterCardDeck } from './MatterCardDeck';
 import { HomeDock, HomeGlyph, HomeIcon, HomeTab, DOCK_CLEARANCE, DOCK_MARGIN } from './HomeNavigation';
@@ -46,6 +47,7 @@ export struct HomeScreen {
   private abilityContext?: common.UIAbilityContext;
   private attachmentSession: TimelineAttachmentSession = new TimelineAttachmentSession();
   @State private importing: boolean = false;
+  @State private exporting: boolean = false;
   @State private reminderStatus: string = '';
   private reminderRequest: number = 0;
   private pageActive: boolean = false;
@@ -123,11 +125,25 @@ export struct HomeScreen {
       await MatterServices.initialize(getContext(this) as common.UIAbilityContext);
       this.matterReadError = '';
       this.matterRevision++;
-      MatterServices.requestCardRefresh();
+      MatterServices.requestCardRefresh().catch(() => {});
     } catch (error) {
       this.matterReadError = matterErrorMessage(error as Error);
     } finally {
       this.matterLoading = false;
+    }
+  }
+
+  private async exportBackup(): Promise<void> {
+    if (!this.abilityContext || this.exporting) return;
+    this.exporting = true;
+    try {
+      const path = await BackupService.exportAll(this.abilityContext);
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      this.getUIContext().getPromptAction().showToast({ message: '已导出备份 ' + name });
+    } catch (error) {
+      this.getUIContext().getPromptAction().showToast({ message: '导出失败：' + ((error as Error).message ?? '请重试') });
+    } finally {
+      this.exporting = false;
     }
   }
 
@@ -168,13 +184,19 @@ export struct HomeScreen {
 
   private load(): void {
     if (MatterServices.isPreview()) return;
-    let stage = 'CONTEXT';
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) {
+      this.loadError = timelineReadCode(new Error('UIAbility context unavailable'), 'CONTEXT');
+      return;
+    }
+    this.abilityContext = context;
+    this.loadTimeline(context).catch(() => {});
+  }
+
+  private async loadTimeline(context: common.UIAbilityContext): Promise<void> {
+    let stage = 'INIT';
     try {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-      if (!context) throw new Error('UIAbility context unavailable');
-      this.abilityContext = context;
-      stage = 'INIT';
-      this.service = TimelineServices.get(context);
+      this.service = await TimelineServices.getAsync(context);
       stage = 'LIST';
       this.reloadSchedule();
       this.loadError = '';
@@ -183,7 +205,8 @@ export struct HomeScreen {
       hilog.error(0x0000, 'ToDone', 'Timeline load failed: %{public}s', this.loadError);
       return;
     }
-    if (this.tab === HomeTab.Timeline && !this.showSheet && this.abilityContext) cleanTimelineAttachmentFiles(this.abilityContext, this.blocks);
+    if (this.abilityContext !== context) return;
+    if (this.tab === HomeTab.Timeline && !this.showSheet) cleanTimelineAttachmentFiles(context, this.blocks);
     const route = this.calendarRoute;
     this.calendarRoute = undefined;
     if (route && route.blockId && route.originalStart !== undefined) {
@@ -735,7 +758,7 @@ export struct HomeScreen {
             if (this.tab === HomeTab.Timeline) {
               Column() { this.TimelineBody() }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
             } else if (this.tab === HomeTab.Settings) {
-              Column() {
+              Column({ space: Space.sm }) {
                 Button('桌面服务卡片').type(ButtonType.Normal).constraintSize({ minHeight: 44 })
                   .fontSize(TypeSize.body).fontWeight(TypeWeight.semibold).fontColor(Colors.ink)
                   .backgroundColor(Colors.card).borderRadius(Radius.card)
@@ -743,6 +766,14 @@ export struct HomeScreen {
                   .padding({ left: Space.lg, right: Space.lg })
                   .opacity(MatterServices.isPreview() ? 0.4 : 1)
                   .enabled(!MatterServices.isPreview()).onClick(() => router.pushUrl({ url: 'pages/WidgetPreview' }))
+                Button(this.exporting ? '正在导出备份…' : '导出数据备份').type(ButtonType.Normal).constraintSize({ minHeight: 44 })
+                  .fontSize(TypeSize.body).fontWeight(TypeWeight.semibold).fontColor(Colors.ink)
+                  .backgroundColor(Colors.card).borderRadius(Radius.card)
+                  .border({ width: 1, color: Colors.hairline })
+                  .padding({ left: Space.lg, right: Space.lg })
+                  .opacity(this.exporting || MatterServices.isPreview() || !this.abilityContext ? 0.4 : 1)
+                  .enabled(!this.exporting && !MatterServices.isPreview() && !!this.abilityContext)
+                  .onClick(() => this.exportBackup())
               }.width('100%').height('100%').alignItems(HorizontalAlign.Start).padding(Space.page)
             }
           }.width('100%').layoutWeight(1).clip(true)

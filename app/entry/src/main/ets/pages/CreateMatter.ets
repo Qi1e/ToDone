@@ -235,7 +235,7 @@ struct CreateMatter {
         this.feedback = result.message;
         return;
       }
-      MatterServices.requestCardRefresh();
+      MatterServices.requestCardRefresh().catch(() => {});
       await this.leave(true);
     } catch (error) { this.feedback = '保存未完成，请重试'; }
     finally { this.busy = false; }

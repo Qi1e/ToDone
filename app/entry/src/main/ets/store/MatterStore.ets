@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { MatterRepository } from '../contracts/MatterService';
-import { MatterOperation } from '../contracts/MatterPersistence';
+import { MatterOperation, MatterSnapshot } from '../contracts/MatterPersistence';
 import { MatterState } from '../domain/MatterState';
 import { MatterDataError, emptyMatterState } from '../domain/MatterSnapshot';
 import { TransactionalMatterRepository } from '../domain/TransactionalMatterRepository';
@@ -36,6 +36,11 @@ export class MatterStore implements MatterRepository {
 
   completedFormOperation(formId: string): string {
     return this.repository?.latestOperationId('form:' + formId + ':') ?? '';
+  }
+
+  async exportSnapshot(): Promise<MatterSnapshot> {
+    if (!this.repository) throw new MatterDataError('MAT-INIT', '事项存储尚未初始化');
+    return this.repository.snapshot();
   }
 
   async transact<T>(operation: MatterOperation, change: (state: AppState) => T): Promise<T> {
@@ -91,9 +96,9 @@ export class MatterStore implements MatterRepository {
     return this.view().findMatter(id);
   }
 
-  addMatter(intent: CreateMatterIntent, operationId?: string): Promise<Matter> {
+  addMatter(intent: CreateMatterIntent, operationId?: string): Promise<string> {
     return this.change('addMatter', JSON.stringify([intent]),
-      (state: MatterState) => state.addMatter(intent), operationId);
+      (state: MatterState) => state.addMatter(intent).id, operationId);
   }
 
   updateMatter(id: string, title: string, description: string, operationId?: string): Promise<void> {

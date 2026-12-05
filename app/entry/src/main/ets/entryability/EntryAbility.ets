@@ -22,7 +22,8 @@ export default class EntryAbility extends UIAbility {
   private async refreshTimelineReminders(): Promise<void> {
     let blocks: TimelineBlock[];
     try {
-      blocks = TimelineServices.get(this.context).list();
+      const service = await TimelineServices.getAsync(this.context);
+      blocks = service.list();
     } catch (error) {
       hilog.error(0x0000, 'ToDone', 'Timeline load failed on foreground: %{public}s',
         timelineReadCode(error as Error, 'INIT'));

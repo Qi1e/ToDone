@@ -1,22 +1,32 @@
 import { timelineReadCode } from '../domain/TimelineReadError';
 import { common } from '@kit.AbilityKit';
 import { TimelineService } from '../contracts/TimelineService';
-import { DefaultTimelineService } from '../domain/DefaultTimelineService';
-import { PreferencesStateStorage } from '../store/PreferencesStateStorage';
+import { RdbTimelineService } from '../domain/RdbTimelineService';
+import { RdbTimelinePersistence } from '../store/RdbTimelinePersistence';
 
 export class TimelineServices {
-  private static service: TimelineService | undefined = undefined;
+  private static service?: TimelineService;
+  private static loading?: Promise<TimelineService>;
 
-  static get(context: common.UIAbilityContext): TimelineService {
-    if (TimelineServices.service === undefined) {
-      let storage: PreferencesStateStorage;
-      try {
-        storage = new PreferencesStateStorage(context, 'todone_timeline', 'timeline_blocks_v1');
-      } catch (error) {
-        throw new Error(timelineReadCode(error as Error, 'OPEN'));
-      }
-      TimelineServices.service = new DefaultTimelineService(storage);
+  static async getAsync(context: common.UIAbilityContext): Promise<TimelineService> {
+    if (TimelineServices.service !== undefined) return TimelineServices.service;
+    if (TimelineServices.loading !== undefined) return TimelineServices.loading;
+    const pending = TimelineServices.create(context);
+    TimelineServices.loading = pending;
+    return pending;
+  }
+
+  private static async create(context: common.UIAbilityContext): Promise<TimelineService> {
+    try {
+      const persistence = new RdbTimelinePersistence(context);
+      await persistence.open();
+      const loaded = await persistence.read();
+      const service = new RdbTimelineService(persistence, loaded);
+      TimelineServices.service = service;
+      return service;
+    } catch (error) {
+      TimelineServices.loading = undefined;
+      throw new Error(timelineReadCode(error as Error, 'OPEN'));
     }
-    return TimelineServices.service;
   }
 }

@@ -146,6 +146,44 @@ node scripts/check-ci.mjs
 
 故障界面证据：[拒绝写入](validation-assets/consistency-native-save-rejected.png)、[损坏存档](validation-assets/consistency-corrupt-error-confirmed.png)。用户随后明确以后仅在要求时做设备测试；最后的卡片待确认文案条件调整只做编译验证。
 
+## 2026-12-05 3NF 阶段 2 验证
+
+- 基线为 `feat/add-database@f0b5250` 之后的本地工作区；未升级 SDK、未新增依赖。
+- `node scripts/check-docs.mjs`：19 个 Markdown 文件通过。
+- Node 24.21.0（DSH 自带）执行 `node scripts/check-ci.mjs`：**122 项通过、0 失败**；包含新增 payload 编解码 3 项、schema 版本 2 迁移、以及改用 `matter_meta` + `matter_receipt` + `matter_payload` 三表事务的双进程并发测试。普通沙箱下 Node 测试运行器起子进程会 `spawn EPERM`，需在允许子进程的权限下运行。
+- 未执行 ArkTS 编译、Hypium、模拟器或真机；`node scripts/verify.mjs --environment` 仍显示 `ohpm / hvigorw / hvigor / hdc` 不在 PATH，且没有 `tools.local.json`。
+
+## 2026-12-05 3NF 阶段 3 验证
+
+- 基线为阶段 2 之后的本地工作区；未升级 SDK、未新增依赖。
+- `node scripts/check-docs.mjs`：19 个 Markdown 文件通过。
+- Node 24.21.0（DSH 自带）执行 `node scripts/check-ci.mjs`：**126 项通过、0 失败**；新增 `tests/matter-relations.test.mjs` 4 项（拆分/合并往返、只改标题只产生一条 matter update、删除差异、剩余字段），`tests/schema-migrations.test.mjs` 覆盖版本 1/2/3 迁移。
+- 对 `RdbMatterPersistence.ets`、`MatterRelations.ets`、`SchemaMigrations.ets` 跑 `stripTypeScriptTypes` 语法检查通过；未执行 ArkTS 编译、Hypium、模拟器或真机。
+- 阶段 3 的「改标题只写一行」「双进程卡片+App 同时写」「升级后旧数据可读」仍需模拟器/真机验收；`node scripts/verify.mjs --environment` 仍缺 `ohpm / hvigorw / hvigor / hdc` 与 `tools.local.json`。
+
+## 2026-12-05 3NF 阶段 4 验证
+
+- 基线为阶段 3 之后的本地工作区；未升级 SDK、未新增依赖。
+- `node scripts/check-docs.mjs`：19 个 Markdown 文件通过。
+- Node 24.21.0（DSH 自带）执行 `node scripts/check-ci.mjs`：**127 项通过、0 失败**；`tests/matter-relations.test.mjs` 增至 5 项（新增记录/计数只产生 insert、删除事项同时删除流水），`tests/schema-migrations.test.mjs` 覆盖版本 1/2/3/4 迁移与 `matter_flows` 两表。
+- 未执行 ArkTS 编译、Hypium、模拟器或真机；大量记录下的增删查性能、按时间排序/分页与升级后旧数据可读仍需设备验收；`node scripts/verify.mjs --environment` 仍缺 `ohpm / hvigorw / hvigor / hdc` 与 `tools.local.json`。
+
+## 2026-12-05 3NF 阶段 5 验证
+
+- 基线为阶段 4 之后的本地工作区；未升级 SDK、未新增依赖。
+- `node scripts/check-docs.mjs`：19 个 Markdown 文件通过。
+- Node 24.21.0（DSH 自带）执行 `node scripts/check-ci.mjs`：**130 项通过、0 失败**；新增 `tests/timeline-rdb-service.test.mjs` 3 项（写入后 list 可见并推进 revision、CAS 冲突重读重放、删除与附件随快照保存），`tests/schema-migrations.test.mjs` 覆盖版本 1/2/3/4/5 迁移与六张时间线表。
+- 未执行 ArkTS 编译、Hypium、模拟器或真机；附件清理、真实时区/重复日程、升级后旧时间线可读与 `timeline_*` 表的事务 API 仍需设备验收；`node scripts/verify.mjs --environment` 仍缺 `ohpm / hvigorw / hvigor / hdc` 与 `tools.local.json`。
+
+## 2026-12-05 3NF 阶段 6 验证
+
+- 基线为阶段 5 之后的本地工作区；未升级 SDK、未新增依赖。
+- `node scripts/check-docs.mjs`：19 个 Markdown 文件通过。
+- Node 24.21.0（DSH 自带）执行 `node scripts/check-ci.mjs`：**131 项通过、0 失败**；新增阶段 6 回执保留测试 1 项。
+- `RdbMatterPersistence.encode()` 仍限制 payload UTF-8 不超过 1,500,000 字节；每次提交成功后只保留最近 `RECEIPT_RETENTION = 500` 条回执。
+- DevEco 自带 hvigor 执行 `clean` 后重新 `assembleHap`：`BUILD SUCCESSFUL in 24 s 621 ms`，`CompileArkTS` 12 s 503 ms；产物为 unsigned HAP（项目无 `signingConfigs`）。
+- 未执行 Hypium、模拟器或真机；旧表/旧 preferences/`AppState` 三个卡片字段本版保留只读，真正删除留到下一版本；回执清理与 500 条上限需在设备长时使用验证。
+
 ## 本地网页交互 Demo
 
 运行 `node demo/web/server.mjs` 后访问 http://127.0.0.1:4173 。无外部依赖、仅监听本机，修改界面源码自动刷新。启动与数据边界见 [Demo 说明](../demo/web/README.md)。

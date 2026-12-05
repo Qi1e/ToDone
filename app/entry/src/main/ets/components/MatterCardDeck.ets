@@ -2,6 +2,7 @@ import { matterErrorMessage } from '../domain/MatterSnapshot';
 import { unifiedDataChannel } from '@kit.ArkData';
 import { AnimatorResult, LengthMetrics, router } from '@kit.ArkUI';
 import { MatterServices } from '../application/MatterServices';
+import { CardRefreshResult } from '../widget/CardRefresh';
 import { MatterService } from '../contracts/MatterService';
 import {
   Colors,
@@ -239,7 +240,11 @@ export struct MatterCardDeck {
   }
 
   private refreshCards(action: string): void {
-    this.showNotice(MatterServices.requestCardRefresh(action).message);
+    MatterServices.requestCardRefresh(action).then((result: CardRefreshResult) => {
+      this.showNotice(result.message);
+    }).catch(() => {
+      this.showNotice('卡片刷新请求未完成，请稍后重试');
+    });
   }
 
   private moveMatter(id: string, delta: number): void {

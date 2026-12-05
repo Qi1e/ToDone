@@ -1,31 +1,41 @@
 import { formBindingData, formProvider } from '@kit.FormKit';
 import { MatterStore } from '../store/MatterStore';
+import { CardInstance } from '../domain/CardConfig';
 import { createCardBindingData } from './CardData';
 
 export interface CardRefreshResult {
   requested: number;
+  succeeded: number;
+  failed: number;
   message: string;
 }
 
-export function refreshKnownCards(store: MatterStore): CardRefreshResult {
-  const formIds = store.cardFormIds();
-  if (formIds.length === 0) {
+export async function refreshKnownCards(store: MatterStore, cards: CardInstance[]): Promise<CardRefreshResult> {
+  if (cards.length === 0) {
     return {
       requested: 0,
+      succeeded: 0,
+      failed: 0,
       message: '请先添加桌面卡片'
     };
   }
 
-  formIds.forEach((formId: string) => {
-    const data = formBindingData.createFormBindingData(createCardBindingData(store, formId));
-    formProvider.updateForm(formId, data).then(() => {
-    }).catch(() => {
-    });
-  });
+  let succeeded = 0;
+  let failed = 0;
+  for (const card of cards) {
+    try {
+      const data = formBindingData.createFormBindingData(createCardBindingData(store, card.formId, card));
+      await formProvider.updateForm(card.formId, data);
+      succeeded++;
+    } catch (error) {
+      failed++;
+    }
+  }
 
   return {
-    requested: formIds.length,
-    message: `已请求刷新 ${formIds.length} 张桌面卡片`
+    requested: cards.length,
+    succeeded: succeeded,
+    failed: failed,
+    message: failed === 0 ? `已刷新 ${succeeded} 张桌面卡片` : `已刷新 ${succeeded} 张，${failed} 张失败`
   };
 }
-

@@ -104,6 +104,7 @@ export interface AppState {
   eventRecords: EventRecordEntry[];
   counterEntries: CounterEntry[];
   checklistItems: ChecklistItem[];
+  // 阶段 1 起卡片配置已迁到 card_instance；这三个字段仅保留一个版本用于旧数据迁移和回退。
   singleCardMatterId: string;
   summaryCardMatterIds: string[];
   cardFormIds: string[];
