@@ -8,6 +8,8 @@ export interface DeckLocation {
 
 // 卡堆的坐标始终从日历下边缘开始。每个落点给中央两张分配阅读空间。
 const PAIR_GAP: number = 7;
+const SAME_CLUSTER_GAP: number = 4;
+const DIFF_CLUSTER_GAP: number = 14;
 const HISTORY_LIMIT: number = 2;
 const HISTORY_PEEK: number = 34;
 const END_GAP: number = 4;
@@ -31,16 +33,20 @@ export class CardStackLayout {
   limit: number = 0;
   private maxEndLift: number;
   private faces: number[] = [];
+  private clusterIds: string[] = [];
+  private hasClusters: boolean = false;
   private stops: DeckStop[] = [];
   private starts: number[] = [];
   private readEnds: number[] = [];
 
-  constructor(viewport: number, bottomInset: number, heights: number[], pageHeight: number = viewport) {
+  constructor(viewport: number, bottomInset: number, heights: number[], pageHeight: number = viewport, clusterIds?: string[]) {
     this.viewport = Math.max(0, viewport);
     const usable = Math.max(0, this.viewport - bottomInset);
     this.inset = Math.min(10, usable * 0.04);
     this.step = Math.max(56, Math.min(270, (usable - this.inset) * 0.47));
     this.faces = heights.map((h: number) => h > 0 ? h : this.step - 6);
+    this.clusterIds = clusterIds ? clusterIds.slice() : [];
+    this.hasClusters = clusterIds !== undefined;
     const center = this.viewport - pageHeight / 2;
     const last = heights.length - 1;
     this.maxEndLift = Math.min(MAX_END_LIFT, usable * 0.1, (this.faces[last] ?? 0) / 4);
@@ -63,6 +69,15 @@ export class CardStackLayout {
     }
   }
 
+  pairGapAfter(index: number): number {
+    if (!this.hasClusters) {
+      return PAIR_GAP;
+    }
+    const left = this.clusterIds[index] ?? '';
+    const right = this.clusterIds[index + 1] ?? '';
+    return left.length > 0 && left === right ? SAME_CLUSTER_GAP : DIFF_CLUSTER_GAP;
+  }
+
   private makeStop(index: number, usable: number, center: number): DeckStop {
     const last = this.faces.length - 1;
     const above = Math.min(HISTORY_LIMIT, index);
@@ -71,29 +86,31 @@ export class CardStackLayout {
     const strip = Math.min(HISTORY_PEEK, room * 0.11);
     const firstFace = this.faces[index];
     const secondFace = this.faces[index + 1];
+    const gap = this.pairGapAfter(index);
+    const nextGap = this.pairGapAfter(index + 1);
     const reservedAbove = above * strip;
-    const spare = room - firstFace - PAIR_GAP - secondFace - reservedAbove;
+    const spare = room - firstFace - gap - secondFace - reservedAbove;
     const edge = Math.min(26, room * 0.045, Math.max(room * 0.025, spare / Math.max(1, below)));
     const reservedBelow = Math.min(below * edge, Math.max(below > 0 ? 14 : 0, spare));
     const minimum = this.inset + reservedAbove;
-    const roomForFaces = usable - minimum - PAIR_GAP;
+    const roomForFaces = usable - minimum - gap;
     // 放得下两张整卡时优先露全。放不下时逐渐给下叠留边，避免只差几 vp 就截掉正文标题。
     const overflow = Math.max(0, firstFace + secondFace - roomForFaces);
     const budget = Math.max(2, roomForFaces - Math.min(this.inset + reservedBelow, overflow));
     const upper = Math.min(firstFace, Math.max(budget * 0.52, budget - secondFace));
     const lower = Math.min(secondFace, Math.max(1, budget - upper));
-    const pairHeight = upper + PAIR_GAP + lower;
+    const pairHeight = upper + gap + lower;
     let top = Math.max(minimum, Math.min(center - pairHeight / 2, usable - this.inset - reservedBelow - pairHeight));
     if (index === 0) {
       top = Math.max(this.inset, top - 18);
     }
     const history: number[] = [];
     for (let d = 1; d <= above; d++) history.push(top - d * strip);
-    const freeBelow = usable - top - pairHeight - PAIR_GAP;
+    const freeBelow = usable - top - pairHeight - nextGap;
     const step = Math.max(10, Math.min(64, freeBelow / Math.max(1, below)));
     const upcoming: number[] = [];
     for (let d = 2; d <= Math.min(last - index, UPCOMING_LAYERS + 3); d++) {
-      upcoming.push(top + pairHeight + PAIR_GAP + this.pileDistance(d - 2, below, step));
+      upcoming.push(top + pairHeight + nextGap + this.pileDistance(d - 2, below, step));
     }
     return { top, upper, read: firstFace - upper, history, upcoming };
   }
@@ -108,19 +125,24 @@ export class CardStackLayout {
     const index = last - 1;
     const first = this.faces[index];
     const second = this.faces[last];
+    const endGap = this.pairGapAfter(index);
     // 内容少到可以整副平铺时，本身的高度就是边界。
-    const naturalBottom = this.faces.reduce((sum: number, h: number) => sum + h, this.inset + last * PAIR_GAP);
+    let naturalBottom = this.inset;
+    for (let i = 0; i <= last; i++) {
+      naturalBottom += this.faces[i];
+      if (i < last) naturalBottom += this.pairGapAfter(i);
+    }
     bottom = Math.min(bottom, naturalBottom);
     const strip = Math.min(HISTORY_PEEK, Math.max(0, bottom - 2 * this.inset) * 0.11);
     // 最后一组由底栏向上排，溢出的长度就是还能推动的距离。
-    const fittedTop = bottom - first - PAIR_GAP - second;
+    const fittedTop = bottom - first - endGap - second;
     const shortfall = Math.max(0, this.inset - fittedTop);
     const historyRoom = Math.min(shortfall, Math.min(index, HISTORY_LIMIT) * strip);
     const top = Math.max(fittedTop, this.inset + historyRoom);
-    const room = Math.max(0, bottom - top - PAIR_GAP);
+    const room = Math.max(0, bottom - top - endGap);
     // 空间紧时让末张先露出卡头，给前一张留下读到操作行的空间。
     const upper = Math.min(first, room - Math.min(second, 64, room * 0.4));
-    const read = Math.max(0, top + first + PAIR_GAP + second - bottom);
+    const read = Math.max(0, top + first + endGap + second - bottom);
     const roomAbove = Math.max(0, top - this.inset);
     const count = Math.min(index, Math.max(HISTORY_LIMIT + 2, Math.floor(roomAbove / (2 * HISTORY_PEEK))));
     return { top, upper, read, history: this.historyTops(index, top, count), upcoming: [] };
@@ -133,7 +155,7 @@ export class CardStackLayout {
       const stop = this.stops[i];
       const layers = i - oldest;
       const travel = Math.min(MIN_TURN, stop.upper / 2);
-      const shift = Math.max(0, this.stops[i + 1].top + travel - (stop.top + stop.upper + PAIR_GAP));
+      const shift = Math.max(0, this.stops[i + 1].top + travel - (stop.top + stop.upper + this.pairGapAfter(i)));
       if (layers <= HISTORY_LIMIT && shift === 0 && i + UPCOMING_LAYERS + 2 < end) break;
       // 保留进入尾段时就在场的卡。高窗口里给即将进入末组的卡留出跟手移动的距离。
       stop.top += shift;
@@ -181,6 +203,13 @@ export class CardStackLayout {
     return this.starts[index] ?? (index === this.faces.length - 1 ? this.limit : 0);
   }
 
+  focusOffset(index: number): number {
+    if (this.faces.length === 0) return 0;
+    const bounded = Math.max(0, Math.min(this.faces.length - 1, index));
+    if (bounded >= this.starts.length) return this.limit;
+    return this.clamp(this.starts[bounded]);
+  }
+
   faceHeight(index: number): number {
     return this.faces[index] ?? this.step;
   }
@@ -224,7 +253,7 @@ export class CardStackLayout {
     const depth = index - stopIndex;
     if (depth < 0) return stop.history[Math.min(-depth, stop.history.length) - 1] ?? stop.top;
     if (depth === 0) return stop.top;
-    if (depth === 1) return stop.top + stop.upper + PAIR_GAP;
+    if (depth === 1) return stop.top + stop.upper + this.pairGapAfter(stopIndex);
     return stop.upcoming[Math.min(depth - 2, stop.upcoming.length - 1)] ?? this.viewport;
   }
 

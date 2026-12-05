@@ -13,7 +13,7 @@ const sources = [
   'contracts/TimelineService', 'store/StateStorage', 'domain/TimelineReadError', 'domain/TimelineRecurrence', 'domain/TimelineReminderPlan',
   'domain/DefaultTimelineService', 'domain/TimelineLayout', 'domain/TimelineDayRing',
   'domain/CalendarAnnotation', 'domain/HomeMonthCalendar', 'domain/TimelineNoteLinks',
-  'components/TimelineBrowseMotion', 'components/CardStackLayout'
+  'components/TimelineBrowseMotion', 'components/CardStackLayout', 'components/DeckOrganizerLayout'
 ];
 
 export async function loadPortableEts() {

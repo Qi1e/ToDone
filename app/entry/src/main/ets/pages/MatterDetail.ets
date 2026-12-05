@@ -44,6 +44,7 @@ struct MatterDetail {
   @State enabledModuleSnapshot: ModuleInstance[] = [];
   @State private matter: Matter | undefined = undefined;
   @State private readError: string = '';
+  @State private confirmDelete: boolean = false;
   private unsubscribe?: () => void;
 
   aboutToAppear(): void {
@@ -193,6 +194,7 @@ struct MatterDetail {
             .alignItems(HorizontalAlign.Start);
 
             this.EnabledModules();
+            this.MatterActions();
           } else {
             Text('没有找到这个事项')
               .fontSize(TypeSize.bodySmall)
@@ -216,6 +218,96 @@ struct MatterDetail {
     }
     .hideTitleBar(true)
     .mode(NavigationMode.Stack);
+  }
+
+  @Builder
+  private MatterActions() {
+    Column({ space: Space.sm }) {
+      if (this.confirmDelete) {
+        Row({ space: Space.sm }) {
+          Text('确认删除这个事项？')
+            .fontSize(TypeSize.bodySmall)
+            .fontColor(Colors.inkSoft)
+            .layoutWeight(1);
+          Button('保留')
+            .type(ButtonType.Normal)
+            .constraintSize({ minHeight: 44 })
+            .fontSize(TypeSize.body)
+            .fontWeight(TypeWeight.regular)
+            .fontColor(Colors.inkSoft)
+            .backgroundColor(Color.Transparent)
+            .borderRadius(Radius.card)
+            .padding({ left: Space.sm, right: Space.sm })
+            .onClick(() => {
+              this.confirmDelete = false;
+            });
+          Button(this.savingMatter ? '删除中' : '确认删除')
+            .type(ButtonType.Normal)
+            .constraintSize({ minHeight: 44 })
+            .fontSize(TypeSize.body)
+            .fontWeight(TypeWeight.semibold)
+            .fontColor(Colors.onRed)
+            .backgroundColor(Colors.red)
+            .borderRadius(Radius.card)
+            .padding({ left: Space.md, right: Space.md })
+            .enabled(!this.savingMatter)
+            .onClick(() => {
+              const target = this.currentMatter();
+              if (!target) return;
+              this.perform(async (): Promise<void> => {
+                await this.store.deleteMatter(target.id);
+                MatterServices.requestCardRefresh('已删除事项');
+                router.back();
+              });
+            });
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+      } else {
+        Row({ space: Space.md }) {
+          if (this.currentMatter()?.clusterId) {
+            Button('移出关联')
+              .type(ButtonType.Normal)
+              .constraintSize({ minHeight: 44 })
+              .fontSize(TypeSize.body)
+              .fontWeight(TypeWeight.regular)
+              .fontColor(Colors.inkSoft)
+              .backgroundColor(Color.Transparent)
+              .borderRadius(Radius.card)
+              .padding({ left: 0, right: Space.sm })
+              .enabled(!this.savingMatter)
+              .onClick(() => {
+                const target = this.currentMatter();
+                if (!target) return;
+                this.perform(async (): Promise<void> => {
+                  await this.store.detachCluster(target.id);
+                  this.loadFields();
+                  this.refreshCards('已移出弱关联');
+                });
+              });
+          }
+          Blank();
+          Button('删除事项')
+            .type(ButtonType.Normal)
+            .constraintSize({ minHeight: 44 })
+            .fontSize(TypeSize.body)
+            .fontWeight(TypeWeight.semibold)
+            .fontColor(Colors.red)
+            .backgroundColor(Color.Transparent)
+            .borderRadius(Radius.card)
+            .padding({ left: Space.sm, right: 0 })
+            .enabled(!this.savingMatter)
+            .onClick(() => {
+              this.confirmDelete = true;
+            });
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+      }
+    }
+    .width('100%')
+    .padding({ top: Space.md })
+    .border({ width: { top: 1 }, color: Colors.hairline });
   }
 
   @Builder
