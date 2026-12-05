@@ -146,6 +146,13 @@ node scripts/check-ci.mjs
 
 故障界面证据：[拒绝写入](validation-assets/consistency-native-save-rejected.png)、[损坏存档](validation-assets/consistency-corrupt-error-confirmed.png)。用户随后明确以后仅在要求时做设备测试；最后的卡片待确认文案条件调整只做编译验证。
 
+## 2026-12-05 3NF 阶段 2 验证
+
+- 基线为 `feat/add-database@f0b5250` 之后的本地工作区；未升级 SDK、未新增依赖。
+- `node scripts/check-docs.mjs`：19 个 Markdown 文件通过。
+- Node 24.21.0（DSH 自带）执行 `node scripts/check-ci.mjs`：**122 项通过、0 失败**；包含新增 payload 编解码 3 项、schema 版本 2 迁移、以及改用 `matter_meta` + `matter_receipt` + `matter_payload` 三表事务的双进程并发测试。普通沙箱下 Node 测试运行器起子进程会 `spawn EPERM`，需在允许子进程的权限下运行。
+- 未执行 ArkTS 编译、Hypium、模拟器或真机；`node scripts/verify.mjs --environment` 仍显示 `ohpm / hvigorw / hvigor / hdc` 不在 PATH，且没有 `tools.local.json`。
+
 ## 本地网页交互 Demo
 
 运行 `node demo/web/server.mjs` 后访问 http://127.0.0.1:4173 。无外部依赖、仅监听本机，修改界面源码自动刷新。启动与数据边界见 [Demo 说明](../demo/web/README.md)。

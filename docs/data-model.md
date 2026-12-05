@@ -148,25 +148,32 @@ disabledModules 保存关闭的模块配置。日期用途缺省为截止时间�
 
 例如卡片 A 的 +1、App 新建、卡片 B 的 +1，分别作用于最新状态，最终计数为 2，新增事项仍保留。A 的旧请求再次到达时，回执阻止重复计数。各实例自己的 Promise 队列只负责调用顺序，跨实例安全由底层原子条件更新提供。
 
-### 当前 RDB 适配器
+### 当前 RDB 适配器（阶段 2）
 
-数据库 `todone_matter.db` 中 `matter_state` 表只有 `id=1` 这一行，列为 `revision` 与 `payload`。payload 是 `{ version: 1, revision, state, receipts }`；每份回执保存 ID、指纹和序列化结果。提交等价于：
+数据库 `todone_matter.db` 中：
+
+- `matter_meta(id=1, revision)`：提交闸门。
+- `matter_payload(id=1, payload)`：payload 只含 `{ version: 1, state }`，不再复制回执。
+- `matter_receipt(operation_id PK, fingerprint, result, created_at)`：每笔操作一行，`result` 只存幂等重放所需的最小结果。
+- 旧 `matter_state` 只读保留一个版本；首次升级把 revision、回执和 state 幂等导入新表。
+
+提交在一个 RDB 事务内完成：
 
 ```sql
-UPDATE matter_state SET revision = ?, payload = ?
-WHERE id = 1 AND revision = ?;
+SELECT revision FROM matter_meta WHERE id = 1;
+INSERT INTO matter_receipt (operation_id, fingerprint, result, created_at) VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO matter_payload (id, payload) VALUES (1, ?);
+UPDATE matter_meta SET revision = ? WHERE id = 1 AND revision = ?;
 ```
 
-原生实现使用 `RdbPredicates` 和 `update()`，以受影响行数判定是否提交。版本判断、状态和回执在同一 SQL 写入中生效。独立进程不可能同时以同一个旧版本覆盖这一行。SQLite 的不同连接通过数据库锁协调写入，详见 [SQLite 隔离说明](https://www.sqlite.org/isolation.html)；目标 SDK 的原生调用另以构建与模拟器验证。
+任一语句失败整体回滚；版本不符返回 false，由仓库重读最新快照并重放。`read()` 同样在一个事务内读取 revision、payload 与回执，避免读到半份提交。连接设置 `busy_timeout=5000`，不同连接与进程由 SQLite 写锁协调。
 
-选择这个过渡实现是为了直接获得跨进程提交边界。XML preferences 缺少此保证，不再承担事项业务写入；因此无需额外设计一个有后台生命周期约束的临时写入服务。
-
-单行快照会随历史和回执增长。系统 RDB 文档指出过大的单行可能写入成功却无法读取，因此适配器在 UTF-8 编码超过 **1,500,000 字节**时先报 `MAT-SIZE`，不执行写入或导入。[官方 RDB 约束](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/database/data-persistence-by-rdb-store.md) 这只是安全边界，分表、回执归档和大数据量性能仍待完善，不能把该快照布局当作长期容量方案。
+payload 只计算 `state`，仍以 UTF-8 **1,500,000 字节**为上限；回执表不自动清理，长期增长需在阶段 6 前补归档策略，不能把回执无限保留当作长期方案。
 
 ### 入口、重试与视图
 
 - 创建/编辑沿用草稿 token。失败后保留原内容与 token，输入锁定、重试按钮可用；跨重启恢复草稿继续确认原请求。
-- 计数、记录、勾选、列表、关联、排序、归档、删除、示例操作与卡片注册/选择全部经过 `transact`。页面等待 Promise 后才清空输入、显示完成提示或请求刷新。
+- 计数、记录、勾选、列表、关联、排序、归档、删除、示例操作等事项操作经过 `transact`。卡片实例的增删与选择走 `CardServices`/`card_instance` 表，不再写事项快照；卡片刷新失败不回滚事项。页面等待 Promise 后才清空输入、显示完成提示或请求刷新。
 - 详情和卡片设置订阅提交通知，App 进入前台重读，卡片每次事件/更新也重读。详情模块按提交后的状态重建，避免存储变化而读数不变。
 - 新版单事项卡片在发送端生成操作 ID，结果未确认期间按钮用于重试同一次操作。绑定数据携带该实例最后确认的操作 ID，收到确认后下一次点击才生成新 ID。
 - 页面内旧操作在同进程保留失败 ID；它们尚未实现跨进程退出的待确认请求日志。创建草稿可跨重启恢复；卡片渲染进程丢失未确认请求身份、旧版无 ID 消息重投递仍需继续验收与完善。
@@ -174,10 +181,10 @@ WHERE id = 1 AND revision = ?;
 
 ### 旧数据与恢复
 
-1. 首次读取没有状态行时，清除旧 preferences 的进程缓存，再读取 `todone_store` 的 `app_state_v1`。缺少旧可选数组时按旧语义补默认值，其余字段、禁用模块、历史和卡片 ID 保留。
-2. 只有旧键确实不存在才创建初始演示数据。JSON 或结构错误直接返回错误；不拿示例覆盖原存档。RDB 快照损坏时也保留原内容并提供重新读取入口。
-3. 用 `INSERT OR IGNORE` 建立初始行。App 和卡片同时导入时只保留先成功的一份，再读取真正提交的内容。旧 preferences 文件保持只读，后续只写 RDB。
-4. 升级前保留旧文件与草稿备份。若需回退旧版，先停止 App/卡片写入，从 RDB 导出最新 `state` 为旧键格式，核对后再回退。**只恢复首次旧备份会丢掉切换后的新增数据。** 本轮没有实现用户可见的导出/回退按钮。
+1. 首次升级没有 `matter_meta` 时，优先读取旧 `matter_state` 的 revision、payload 与 receipts；没有旧表行时再清除旧 preferences 的进程缓存，读取 `todone_store` 的 `app_state_v1`；两者都不存在才创建初始演示数据。缺少旧可选数组时按旧语义补默认值，其余字段、禁用模块、历史和卡片 ID 保留。
+2. JSON 或结构错误直接返回错误；不拿示例覆盖原存档。旧 `matter_state` 损坏时保留原内容并提供重新读取入口。
+3. 用 `INSERT OR IGNORE` 把 revision、回执与 state 幂等导入 `matter_meta`、`matter_receipt`、`matter_payload`。App 和卡片同时升级时只保留先成功的一份，再读取真正提交的内容。旧 preferences 文件与旧 `matter_state` 保持只读，后续只写新表。
+4. 升级前保留旧文件与草稿备份。若需回退旧版，先停止 App/卡片写入，从新表导出最新 `state` 为旧 `matter_state` 格式，核对后再回退；旧版不会自动读取新表。**只恢复首次旧备份会丢掉切换后的新增数据。**
 
 ### 后续分表复用方式
 
@@ -187,6 +194,6 @@ WHERE id = 1 AND revision = ?;
 
 ### 验证与剩余边界
 
-[事务回归](../tests/matter-transactions.test.mjs) 使用生产领域代码，覆盖交替写入、独立仓库并发、写前失败、提交响应丢失、恢复读取失败、重复请求、请求内容冲突、候选状态隔离、过期编辑、删除后的旧操作与旧数据兼容。两个真正的 Node 进程各用独立 SQLite 连接，从同一旧版本开始完成 32 次计数，并验证重启重放不重复。
+[事务回归](../tests/matter-transactions.test.mjs) 使用生产领域代码，覆盖交替写入、独立仓库并发、写前失败、提交响应丢失、恢复读取失败、重复请求、请求内容冲突、候选状态隔离、过期编辑、删除后的旧操作与旧数据兼容。两个真正的 Node 进程各用独立 SQLite 连接，按阶段 2 的 `matter_meta` + `matter_receipt` + `matter_payload` 表结构与事务，从同一旧版本开始完成 32 次计数，并验证重启重放不重复。`tests/matter-payload.test.mjs` 覆盖 payload 只含 state、解码补默认字段与损坏拒绝；`tests/schema-migrations.test.mjs` 覆盖版本 1/2 的迁移步骤。
 
 原生模拟器验证范围与结果见 [开发说明](development.md#2026-11-20-事项一致性修复验证) 和 [卡片清单](widget-technical-validation.md)。真实磁盘耗尽、写入瞬间断电、长期容量、物理设备及正式 Hypium 配置仍未验收。故障注入的拒绝写入与损坏快照不等同于这些场景。

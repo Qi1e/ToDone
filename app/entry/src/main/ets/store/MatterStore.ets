@@ -96,9 +96,9 @@ export class MatterStore implements MatterRepository {
     return this.view().findMatter(id);
   }
 
-  addMatter(intent: CreateMatterIntent, operationId?: string): Promise<Matter> {
+  addMatter(intent: CreateMatterIntent, operationId?: string): Promise<string> {
     return this.change('addMatter', JSON.stringify([intent]),
-      (state: MatterState) => state.addMatter(intent), operationId);
+      (state: MatterState) => state.addMatter(intent).id, operationId);
   }
 
   updateMatter(id: string, title: string, description: string, operationId?: string): Promise<void> {

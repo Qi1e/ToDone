@@ -73,6 +73,29 @@ export function decodeMatterSnapshot(raw: string, revision: number): MatterSnaps
   return snapshot;
 }
 
+export interface MatterPayload {
+  version: number;
+  state: AppState;
+}
+
+export function encodeMatterPayload(state: AppState): string {
+  const payload: MatterPayload = { version: 1, state: state };
+  return JSON.stringify(payload);
+}
+
+export function decodeMatterPayload(raw: string): AppState {
+  let payload: MatterPayload;
+  try {
+    payload = JSON.parse(raw) as MatterPayload;
+  } catch (error) {
+    throw new MatterDataError('MAT-JSON', '事项存档无法读取，原数据已保留');
+  }
+  if (!payload || payload.version !== 1 || !payload.state) {
+    throw new MatterDataError('MAT-VERSION', '事项存档版本无法读取');
+  }
+  return normalizeMatterState(payload.state);
+}
+
 export function matterErrorMessage(error: Error): string {
   if (error instanceof MatterDataError) return `${error.message}（${error.code}）`;
   return '事项保存尚未确认，请重试原操作';

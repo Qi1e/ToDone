@@ -16,7 +16,7 @@ export interface MatterSnapshot {
   receipts: MatterReceipt[];
 }
 
-// compareAndSwap 必须原子检查版本并写入整份状态与回执。
+// compareAndSwap 必须在一个事务里核对版本、写入新状态与回执。
 export interface MatterPersistence {
   read(): Promise<MatterSnapshot>;
   compareAndSwap(expectedRevision: number, next: MatterSnapshot): Promise<boolean>;

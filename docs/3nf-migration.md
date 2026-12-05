@@ -6,16 +6,16 @@
 
 ## 现状
 
-- 事项主数据是 RDB `todone_matter.db` 的 `matter_state` 单行：`id=1`、`revision`、`payload`（整份 `AppState` JSON + 回执），见 [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)。
-- 提交靠 `revision` 做 CAS：`TransactionalMatterRepository.commit` 读最新快照、查回执、在副本上改、`revision+1`、单条 `UPDATE ... WHERE revision=?`，冲突重试最多 32 次，见 [TransactionalMatterRepository.ets](../app/entry/src/main/ets/domain/TransactionalMatterRepository.ets)。
+- 事项主数据在 RDB `todone_matter.db`：`matter_meta(id=1, revision)` 作为提交闸门，`matter_payload(id=1, payload)` 只含 `{version, state}`，`matter_receipt` 存每笔操作的回执；旧 `matter_state` 只读保留一个版本。见 [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)。
+- 提交仍靠 `revision` 做 CAS，但已在一个 RDB 事务内完成「核对 `matter_meta.revision`、写回执、写 payload、revision+1」，冲突重试最多 32 次，见 [TransactionalMatterRepository.ets](../app/entry/src/main/ets/domain/TransactionalMatterRepository.ets)。
 - 存储契约只有 `read()` / `compareAndSwap()`，见 [MatterPersistence.ets](../app/entry/src/main/ets/contracts/MatterPersistence.ets)。
-- 痛点：单行 1.5MB 上限、每次全量重写、回执不清理、无法按事项/记录 SQL 查询、卡片配置混在 `AppState`、时间线仍是 Preferences 单值 JSON。
+- 已缓解：回执不再复制完整事项对象，payload 不再包含回执。仍待解决：payload 仍是整份 `AppState`、单行 1.5MB 上限、每次全量重写、无法按事项/记录 SQL 查询、卡片配置为全局批量选择、时间线仍是 Preferences 单值 JSON。
 
 ## 三条总原则
 
 1. **对外契约不变**：`read()` / `compareAndSwap()` 签名不动，`TransactionalMatterRepository` 的并发与幂等逻辑尽量少改，内部实现逐阶段替换。
 2. **每阶段独立可回退**：迁移前备份 + 迁移标记 + 旧数据只读保留一个版本，出问题可回退，不跨阶段顺手重构。
-3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 119 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
+3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 122 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
 
 ## 阶段总览
 
@@ -84,6 +84,16 @@
 **迁移**：把 `matter_state.payload.receipts` 导入 `matter_receipt`，`payload` 只留 `state`；旧表 `matter_state` 保留只读一个版本。
 
 **验收**：双进程并发测试（App + 卡片同时写）仍不丢更新；回执幂等测试仍过；`check-ci` 全绿。这是整个计划唯一可能翻车的阶段，单独多花时间。
+
+**已落地（2026-12-05）**：
+
+- `SchemaMigrations` 升到版本 2，新增 `matter_meta(id=1, revision)`、`matter_receipt(operation_id PK, fingerprint, result, created_at)`、`matter_payload(id=1, payload)` 三张表；`matter_state` 保持只读。
+- [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)：`read()` 在一个事务内读 revision + payload + 回执；`compareAndSwap()` 在一个事务内核对 `matter_meta.revision`、写新增回执、写 payload、条件更新 revision，任一失败回滚；首次打开把旧 `matter_state` 的 revision、回执和 state 幂等导入新表；连接设 `busy_timeout=5000`。
+- [MatterSnapshot.ets](../app/entry/src/main/ets/domain/MatterSnapshot.ets)：新增 `encodeMatterPayload` / `decodeMatterPayload`，payload 只含 `{version, state}`，不再复制 receipts；损坏、版本不符和格式错误分别报 `MAT-JSON` / `MAT-VERSION` / `MAT-DATA`。
+- `MatterStore.addMatter` 回执只存新建事项 ID；其余操作本来只返回 void / 字符串 / 数字，回执体积不再随事项对象增长。
+- 新增 `tests/matter-payload.test.mjs`（3 项）；`tests/matter-transactions.test.mjs` 的双进程测试改用阶段 2 的 meta + receipt + payload 表结构与事务；`check-ci` 现为 **122 项全通过**。
+
+**验收**：可移植测试覆盖 payload 编解码、版本推进与双进程并发事务；**剩余**：ArkTS 编译、模拟器/真机确认升级后旧数据可读、双进程卡片+App 同时写不丢、回执表长期增长需在阶段 6 前补清理策略。
 
 ## 阶段 3 — 事项主实体分表
 
