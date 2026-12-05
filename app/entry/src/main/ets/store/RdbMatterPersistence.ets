@@ -3,6 +3,7 @@ import { util } from '@kit.ArkTS';
 import { preferences, relationalStore } from '@kit.ArkData';
 import { MatterPersistence, MatterSnapshot } from '../contracts/MatterPersistence';
 import { decodeMatterSnapshot, MatterDataError, readLegacyMatterState } from '../domain/MatterSnapshot';
+import { SchemaMigrator } from './SchemaMigrator';
 import { createSeedState } from '../model/Defaults';
 
 export class RdbMatterPersistence implements MatterPersistence {
@@ -27,6 +28,7 @@ export class RdbMatterPersistence implements MatterPersistence {
     const database = await relationalStore.getRdbStore(this.context, {
       name: 'todone_matter.db', securityLevel: relationalStore.SecurityLevel.S1
     });
+    await SchemaMigrator.ensureMigrated(database);
     await database.executeSql('CREATE TABLE IF NOT EXISTS matter_state ' +
       '(id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, payload TEXT NOT NULL)');
     return database;

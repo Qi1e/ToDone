@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { MatterRepository } from '../contracts/MatterService';
-import { MatterOperation } from '../contracts/MatterPersistence';
+import { MatterOperation, MatterSnapshot } from '../contracts/MatterPersistence';
 import { MatterState } from '../domain/MatterState';
 import { MatterDataError, emptyMatterState } from '../domain/MatterSnapshot';
 import { TransactionalMatterRepository } from '../domain/TransactionalMatterRepository';
@@ -36,6 +36,11 @@ export class MatterStore implements MatterRepository {
 
   completedFormOperation(formId: string): string {
     return this.repository?.latestOperationId('form:' + formId + ':') ?? '';
+  }
+
+  async exportSnapshot(): Promise<MatterSnapshot> {
+    if (!this.repository) throw new MatterDataError('MAT-INIT', '事项存储尚未初始化');
+    return this.repository.snapshot();
   }
 
   async transact<T>(operation: MatterOperation, change: (state: AppState) => T): Promise<T> {

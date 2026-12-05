@@ -24,6 +24,13 @@ export class TransactionalMatterRepository implements MatterRepository {
     });
   }
 
+  // 导出完整快照（含回执），与提交队列串行，保证 revision 与回执一致。
+  async snapshot(): Promise<MatterSnapshot> {
+    return this.enqueue(async (): Promise<MatterSnapshot> => {
+      return await this.persistence.read();
+    });
+  }
+
   transact<T>(operation: MatterOperation, change: (state: AppState) => T): Promise<T> {
     return this.enqueue(() => this.commit(operation, change));
   }
