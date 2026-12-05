@@ -4,7 +4,7 @@ import { loadPortableEts } from '../scripts/load-portable-ets.mjs';
 
 const bundle = await loadPortableEts();
 after(() => bundle.close());
-const { decodeMatterPayload, encodeMatterPayload, emptyMatterState } =
+const { decodeMatterPayload, encodeMatterPayload, emptyMatterState, keepLatestReceipts } =
   bundle.modules['domain/MatterSnapshot'];
 
 test('阶段 2 payload 只编码 state，不再包含回执', () => {
@@ -36,4 +36,15 @@ test('payload 损坏、版本不符或缺少 state 时拒绝读取', () => {
   assert.throws(() => decodeMatterPayload(JSON.stringify({ version: 1 })), /版本/);
   assert.throws(() => decodeMatterPayload(JSON.stringify({ version: 2, state: emptyMatterState() })), /版本/);
   assert.throws(() => decodeMatterPayload(JSON.stringify({ version: 1, state: { matters: {} } })), /格式错误/);
+});
+
+test('阶段 6 回执只保留最近若干条', () => {
+  const receipts = Array.from({ length: 6 }, (_, index) => ({
+    id: `op-${index}`,
+    fingerprint: `fp-${index}`,
+    result: 'null'
+  }));
+  assert.deepEqual(keepLatestReceipts(receipts, 3).map(item => item.id), ['op-3', 'op-4', 'op-5']);
+  assert.deepEqual(keepLatestReceipts(receipts, 0), []);
+  assert.equal(keepLatestReceipts(receipts, 10).length, 6);
 });

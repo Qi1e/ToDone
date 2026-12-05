@@ -8,6 +8,12 @@
 
 - 落地 3NF 迁移「阶段 2」：提交引擎从单行 `UPDATE` 改为一个 RDB 事务，新增 `matter_meta`（revision 闸门）、`matter_receipt`（操作回执）与 `matter_payload`（只含 `state` 的 JSON），`read()` 在事务内组装一致快照；首次升级把旧 `matter_state` 的 revision、回执和 state 幂等导入新表，旧表只读保留。回执不再复制完整事项对象，`matter_payload` 容量上限只计算 state。双进程测试改用阶段 2 表结构，可移植测试增至 122 项全通过。
 
+- 落地 3NF 迁移「阶段 4」：事项记录与计数从 `matter_payload` 拆到 `event_record`/`counter_entry` 两张流水表（`schema_meta` 版本 4），按事项和时间建索引；`read()` 从六表组装，提交事务只写变化的流水行。首次升级把阶段 3 的流水备份到 `matter_flow_backup`、幂等导入两表、校验行数后写入只含卡片字段的 payload 与 `stage4` 标记；`MatterRelations` 与双进程测试同步覆盖流水，可移植测试增至 127 项全通过；ArkTS 编译、模拟器/真机与大量记录下的性能/分页验收仍待补。
+
+- 落地 3NF 迁移「阶段 5」：时间线从 Preferences 单值 JSON 迁到同库 `timeline_meta`/`timeline_block`/`timeline_tag`/`timeline_override`/`timeline_excluded_day`/`timeline_attachment` 六表（`schema_meta` 版本 5），新增 revision 与事务提交；`RdbTimelineService` 在冲突时重读最新快照并重放操作。首次升级把旧 `todone_timeline/timeline_blocks_v1` 迁移进表，旧键只读保留；首页、前台提醒刷新与备份导出均改读 RDB。附件二进制仍在 `filesDir/timeline_attachments/`，只把元数据搬进表。可移植测试增至 130 项全通过；ArkTS 编译、模拟器/真机与升级后旧时间线可读仍待补。
+
+- 落地 3NF 迁移「阶段 6」：回执增加保留策略，每次提交成功后只保留最近 500 条，旧回执清理失败只记日志、不回滚已提交事项；`matter_state`、旧 preferences 键与 `AppState` 三个卡片字段按计划再保留一个版本，本版不执行不可回退的删表/删键，留出升级回退路径。可移植测试增至 131 项全通过；真正删除旧数据、模拟器冒烟与真机验收留到下一版本。
+
 - 按「墨纸（B 版 · 修订 1）」美术指导基于最新主线完成全应用外观重制（亮/夜纸双色资源、`Theme.ets`、首页卡片堆叠与底栏、时间线与连续月历、新建/编辑页、详情页、卡片设置页及桌面服务卡片），为创建页与详情页模块配齐 1.5vp 单色线性图标，以墨纸自绘控件替代系统弹窗、胶囊开关与三列日期/时间滚轮（重设计为快捷日期 + 内嵌月历与年月快选 + 快捷时刻与嵌入式时间滚轮），保留全部现有功能与事务提交逻辑，旧簇色在渲染层无迁移映射（待构建与实机验收）。
 - 修复 App 与桌面卡片交替操作覆盖已保存数据的问题。事项统一通过版本条件提交，重复请求按持久化回执确认；旧事项只读导入 RDB，保留原 preferences 文件。
 - 保存失败时保留原值和输入，显示未确认状态；损坏存档提供重新读取，不再静默载入示例。修复创建页“重试保存”被父容器禁用的问题，失败草稿可跨重启重试。

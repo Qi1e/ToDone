@@ -4,12 +4,7 @@ import { compareTimelineIds, copyTimelineAttachments, copyTimelineMetadata, isTi
   TimelineEventMetadata, TimelineOverride, TimelineRepeat, TimelineService, TimelineTag } from '../contracts/TimelineService';
 import { firstTimelineOccurrence, firstVisibleTimelineOccurrence, nominalOccurrence, overriddenOccurrence, restoreOccurrenceStart, timelineDateNumber, timelineOccurrences } from './TimelineRecurrence';
 import { StateStorage } from '../store/StateStorage';
-
-interface TimelineSnapshot {
-  version: number;
-  blocks: TimelineBlock[];
-  tags: TimelineTag[];
-}
+import { TimelineSnapshot } from '../contracts/TimelinePersistence';
 
 function initialTags(): TimelineTag[] {
   return [
@@ -100,6 +95,14 @@ function copyBlock(block: TimelineBlock): TimelineBlock {
     return edit;
   });
   return copy;
+}
+
+export function copyTimelineBlock(block: TimelineBlock): TimelineBlock {
+  return copyBlock(block);
+}
+
+export function copyTimelineTag(tag: TimelineTag): TimelineTag {
+  return { id: tag.id, name: tag.name, color: tag.color };
 }
 
 function restoreOverrides(block: TimelineBlock, tagIds: Set<string>): boolean {
@@ -310,6 +313,15 @@ export class DefaultTimelineService implements TimelineService {
     }
     return this.committed.tags.map(copyTag).sort((a: TimelineTag, b: TimelineTag) =>
       (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
+  }
+
+  // 供 RDB 适配器取完整快照；返回深拷贝，调用方修改不会影响已提交状态。
+  snapshot(): TimelineSnapshot {
+    return {
+      version: 6,
+      blocks: this.committed.blocks.map(copyBlock),
+      tags: this.committed.tags.map(copyTag)
+    };
   }
 
   async saveTag(tag: TimelineTag): Promise<void> {

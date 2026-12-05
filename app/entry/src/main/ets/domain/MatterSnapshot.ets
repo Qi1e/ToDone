@@ -1,4 +1,4 @@
-import { MatterSnapshot } from '../contracts/MatterPersistence';
+import { MatterReceipt, MatterSnapshot } from '../contracts/MatterPersistence';
 import { AppState, Matter } from '../model/Types';
 
 export class MatterDataError extends Error {
@@ -94,6 +94,14 @@ export function decodeMatterPayload(raw: string): AppState {
     throw new MatterDataError('MAT-VERSION', '事项存档版本无法读取');
   }
   return normalizeMatterState(payload.state);
+}
+
+// 回执只用于近期重试幂等；长期保留会撑大数据库。保留最后 limit 条，旧回执由 RDB 定期清理。
+export const RECEIPT_RETENTION: number = 500;
+
+export function keepLatestReceipts(receipts: MatterReceipt[], limit: number = RECEIPT_RETENTION): MatterReceipt[] {
+  if (limit <= 0) return [];
+  return receipts.length > limit ? receipts.slice(receipts.length - limit) : receipts;
 }
 
 export function matterErrorMessage(error: Error): string {

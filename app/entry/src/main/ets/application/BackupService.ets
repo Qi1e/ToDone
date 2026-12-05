@@ -4,7 +4,7 @@ import { pad2 } from '../common/DateFormat';
 import { buildBackup, serializeBackup } from '../domain/DataBackup';
 import { LATEST_SCHEMA_VERSION } from '../domain/SchemaMigrations';
 import { MatterStore } from '../store/MatterStore';
-import { PreferencesStateStorage } from '../store/PreferencesStateStorage';
+import { RdbTimelinePersistence } from '../store/RdbTimelinePersistence';
 
 const BACKUP_FOLDER: string = '/backups';
 const OWN_FILE = /^attach_[a-z0-9-]+(?:\.[a-z0-9]+)?$/i;
@@ -13,7 +13,10 @@ const OWN_FILE = /^attach_[a-z0-9-]+(?:\.[a-z0-9]+)?$/i;
 export class BackupService {
   static async exportAll(context: common.UIAbilityContext): Promise<string> {
     const matter = await MatterStore.getInstance().exportSnapshot();
-    const timeline = new PreferencesStateStorage(context, 'todone_timeline', 'timeline_blocks_v1').read();
+    const timelinePersistence = new RdbTimelinePersistence(context);
+    await timelinePersistence.open();
+    const loaded = await timelinePersistence.read();
+    const timeline = JSON.stringify(loaded.snapshot);
     const attachments = BackupService.listAttachments(context);
     const bundle = buildBackup(LATEST_SCHEMA_VERSION, matter, timeline, attachments);
     return BackupService.write(context, serializeBackup(bundle));

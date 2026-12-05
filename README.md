@@ -25,7 +25,7 @@ ToDone 是 HarmonyOS 原生个人事项系统。用户创建事项并选择记�
 | [服务卡片验证](docs/widget-technical-validation.md) | 卡片逐项验收 |
 
 ## 技术与目录
-ArkTS / ArkUI、Stage 模型、preferences 本地存储、服务卡片。
+ArkTS / ArkUI、Stage 模型、RDB 事项与时间线存储、服务卡片。
 `app/` 存放应用工程，`docs/` 存放专题说明，`scripts/` 存放无额外 npm 依赖的开发检查入口。
 
 ## 本地创建流程 Demo

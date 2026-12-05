@@ -184,13 +184,19 @@ export struct HomeScreen {
 
   private load(): void {
     if (MatterServices.isPreview()) return;
-    let stage = 'CONTEXT';
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) {
+      this.loadError = timelineReadCode(new Error('UIAbility context unavailable'), 'CONTEXT');
+      return;
+    }
+    this.abilityContext = context;
+    this.loadTimeline(context).catch(() => {});
+  }
+
+  private async loadTimeline(context: common.UIAbilityContext): Promise<void> {
+    let stage = 'INIT';
     try {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-      if (!context) throw new Error('UIAbility context unavailable');
-      this.abilityContext = context;
-      stage = 'INIT';
-      this.service = TimelineServices.get(context);
+      this.service = await TimelineServices.getAsync(context);
       stage = 'LIST';
       this.reloadSchedule();
       this.loadError = '';
@@ -199,7 +205,8 @@ export struct HomeScreen {
       hilog.error(0x0000, 'ToDone', 'Timeline load failed: %{public}s', this.loadError);
       return;
     }
-    if (this.tab === HomeTab.Timeline && !this.showSheet && this.abilityContext) cleanTimelineAttachmentFiles(this.abilityContext, this.blocks);
+    if (this.abilityContext !== context) return;
+    if (this.tab === HomeTab.Timeline && !this.showSheet) cleanTimelineAttachmentFiles(context, this.blocks);
     const route = this.calendarRoute;
     this.calendarRoute = undefined;
     if (route && route.blockId && route.originalStart !== undefined) {

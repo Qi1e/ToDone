@@ -6,16 +6,16 @@
 
 ## 现状
 
-- 事项主数据在 RDB `todone_matter.db`：`matter_meta(id=1, revision)` 作为提交闸门，`matter_payload(id=1, payload)` 只含 `{version, state}`，`matter_receipt` 存每笔操作的回执；旧 `matter_state` 只读保留一个版本。见 [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)。
-- 提交仍靠 `revision` 做 CAS，但已在一个 RDB 事务内完成「核对 `matter_meta.revision`、写回执、写 payload、revision+1」，冲突重试最多 32 次，见 [TransactionalMatterRepository.ets](../app/entry/src/main/ets/domain/TransactionalMatterRepository.ets)。
+- 事项主数据在 RDB `todone_matter.db`：`matter_meta(id=1, revision)` 作为提交闸门，`matter_payload(id=1, payload)` 只含卡片选择等剩余字段，事项/簇/模块/清单与记录/计数已拆到 `cluster`、`matter`、`module_instance`、`checklist_item`、`event_record`、`counter_entry`；`matter_receipt` 存每笔操作的回执；旧 `matter_state`、`matter_payload_backup`、`matter_flow_backup` 只读保留。见 [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)。
+- 提交仍靠 `revision` 做 CAS，但已在一个 RDB 事务内完成「核对 `matter_meta.revision`、只写变化的关系/流水行、写回执、写剩余 payload、revision+1」，冲突重试最多 32 次，见 [TransactionalMatterRepository.ets](../app/entry/src/main/ets/domain/TransactionalMatterRepository.ets)。
 - 存储契约只有 `read()` / `compareAndSwap()`，见 [MatterPersistence.ets](../app/entry/src/main/ets/contracts/MatterPersistence.ets)。
-- 已缓解：回执不再复制完整事项对象，payload 不再包含回执。仍待解决：payload 仍是整份 `AppState`、单行 1.5MB 上限、每次全量重写、无法按事项/记录 SQL 查询、卡片配置为全局批量选择、时间线仍是 Preferences 单值 JSON。
+- 已缓解：回执不再复制完整事项对象，payload 不再包含回执与业务实体，事项主实体/记录/计数已分表且只写变化行，时间线已迁到 `timeline_*` 六表并加 revision 事务。仍待解决：回执表长期增长、卡片配置为全局批量选择、旧 preferences 键清理。
 
 ## 三条总原则
 
 1. **对外契约不变**：`read()` / `compareAndSwap()` 签名不动，`TransactionalMatterRepository` 的并发与幂等逻辑尽量少改，内部实现逐阶段替换。
 2. **每阶段独立可回退**：迁移前备份 + 迁移标记 + 旧数据只读保留一个版本，出问题可回退，不跨阶段顺手重构。
-3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 122 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
+3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 131 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
 
 ## 阶段总览
 
@@ -93,23 +93,32 @@
 - `MatterStore.addMatter` 回执只存新建事项 ID；其余操作本来只返回 void / 字符串 / 数字，回执体积不再随事项对象增长。
 - 新增 `tests/matter-payload.test.mjs`（3 项）；`tests/matter-transactions.test.mjs` 的双进程测试改用阶段 2 的 meta + receipt + payload 表结构与事务；`check-ci` 现为 **122 项全通过**。
 
-**验收**：可移植测试覆盖 payload 编解码、版本推进与双进程并发事务；**剩余**：ArkTS 编译、模拟器/真机确认升级后旧数据可读、双进程卡片+App 同时写不丢、回执表长期增长需在阶段 6 前补清理策略。
+**验收**：可移植测试覆盖 payload 编解码、版本推进与双进程并发事务；**剩余**：ArkTS 编译、模拟器/真机确认升级后旧数据可读、双进程卡片+App 同时写不丢。回执长期增长已在阶段 6 补保留策略（最近 500 条）。
 
 ## 阶段 3 — 事项主实体分表
 
 **目标**：把事项、簇、模块、清单从 JSON 拆成真正的表。
 
 - 建：
-  - `cluster(id, name, color)`
-  - `matter(id, title, description, archived, order_index, cluster_id FK, created_at, updated_at)`
-  - `module_instance(id, matter_id FK, module_type, config_json, order_index)`
-  - `checklist_item(id, matter_id FK, title, completed, entry_type, target_matter_id, order_index)`
-- `read()` 从多表组装 `AppState`；`compareAndSwap()` 在阶段 2 的事务里写多表。
+  - `cluster(id, color, created_at, updated_at)`
+  - `matter(id, title, description, archived, order_index, cluster_id FK, created_at, updated_at, last_editor_token)`
+  - `module_instance(id, matter_id FK, module_type, config_json, name, enabled, order_index, created_at, updated_at)`
+  - `checklist_item(id, matter_id FK, title, completed, entry_type, target_matter_id, order_index, created_at, updated_at)`
+- `read()` 从多表组装 `AppState`；`compareAndSwap()` 在阶段 2 的事务里按差异只写变化行。
 - `module_instance.config_json` 作为受控反范式保留；计数档位若需查询再拆 `counter_step` 子表。
 
-**迁移**：`payload.state` 里的数组导入对应表，导入后校验「行数 = 数组长度」；旧 `matter_state` 只读保留。
+**迁移**：`payload.state` 里的数组导入对应表，导入后校验「行数 = 数组长度」；旧 `matter_state` 只读保留，拆表前的 payload 备份到 `matter_payload_backup`，用 `matter_migration('stage3')` 标记。
 
 **验收**：改一个标题只写 `matter` 一行（不再全量重写）；改簇颜色全局生效；查询接口可换成 SQL。
+
+**已落地（2026-12-05）**：
+
+- `SchemaMigrations` 升到版本 3，新增 `cluster`、`matter`、`module_instance`、`checklist_item` 四表及 `idx_module_instance_matter` / `idx_checklist_item_matter` 索引，新增 `matter_migration` 与 `matter_payload_backup`。
+- 新增 [MatterRelations.ets](../app/entry/src/main/ets/domain/MatterRelations.ets)：`splitMatterRelations` / `splitMatterRemainder` / `mergeMatterState` / `diffMatterRelations`，负责 AppState 与关系表/剩余 payload 的互转和按 ID 差异。
+- [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)：`read()` 在事务内组装四表 + 剩余 payload；`compareAndSwap()` 在阶段 2 事务里只删/改/插变化行；首次打开把旧 payload 备份到 `matter_payload_backup`、导入四表、校验行数、写剩余 payload 与 `stage3` 标记，失败整体回滚。
+- `matter_payload` 在阶段 3 完成后只存 `eventRecords`、`counterEntries` 与三类卡片字段；阶段 4 已把记录/计数拆到流水表，现在只剩卡片字段。
+- 新增 `tests/matter-relations.test.mjs`（4 项）覆盖拆分/合并往返、只改标题只产生一条 matter update、删除与剩余字段；`tests/schema-migrations.test.mjs` 改为版本 1/2/3；`check-ci` 现为 **126 项全通过**。
+- 已做语法检查（`stripTypeScriptTypes`）但**未做 ArkTS 编译、Hypium、模拟器/真机**；验收项「改标题只写一行」「双进程卡片+App 同时写」仍需设备验证。
 
 ## 阶段 4 — 记录 / 计数分表
 
@@ -120,6 +129,14 @@
 - 为后续「查询功能」铺路：按事项、按时间范围过滤可直接走 SQL 而非内存遍历。
 
 **验收**：大量记录下增删查性能正常；按时间排序/分页正确。
+
+**已落地（2026-12-05）**：
+
+- `SchemaMigrations` 升到版本 4，新增 `event_record`、`counter_entry` 两表及 `idx_event_record_matter_time` / `idx_counter_entry_matter_time` 索引，新增 `matter_flow_backup`。
+- [MatterRelations.ets](../app/entry/src/main/ets/domain/MatterRelations.ets) 的 `MatterRelations` / `MatterRelationChanges` 纳入 `eventRecords` / `counterEntries`；`splitMatterRemainder` 只保留卡片字段，`diffMatterRelations` 对新增记录/计数只生成 insert。
+- [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)：首次打开把阶段 3 的流水备份到 `matter_flow_backup`、导入两表、校验行数、写回只含卡片字段的 payload 与 `stage4` 标记；`read()` 从六表组装，`compareAndSwap()` 只写变化的流水行。
+- 新增 `tests/matter-relations.test.mjs`（5 项）覆盖流水拆分/合并、只改标题、只增流水、删除级联、剩余字段；schema 测试改为版本 1/2/3/4；`check-ci` 现为 **127 项全通过**。
+- 已做语法检查，但**未做 ArkTS 编译、Hypium、模拟器/真机**；大量记录下的性能、按时间排序/分页仍需设备与后续查询接口验证。
 
 ## 阶段 5 — 时间线迁 RDB
 
@@ -132,11 +149,25 @@
 
 **验收**：时间线增删改查正常；附件清理逻辑（无引用文件清理）仍正确。
 
+**已落地（2026-12-05）**：
+
+- `SchemaMigrations` 升到版本 5，新增 `timeline_meta`、`timeline_block`、`timeline_tag`、`timeline_override`、`timeline_excluded_day`、`timeline_attachment` 六表及 `idx_timeline_block_start` / `idx_timeline_override_block` / `idx_timeline_attachment_block` / `idx_timeline_excluded_block` 索引。
+- 新增 [TimelinePersistence.ets](../app/entry/src/main/ets/contracts/TimelinePersistence.ets) 契约、[RdbTimelinePersistence.ets](../app/entry/src/main/ets/store/RdbTimelinePersistence.ets) 与 [RdbTimelineService.ets](../app/entry/src/main/ets/domain/RdbTimelineService.ets)：`read()` 在事务内组装快照，`compareAndSwap()` 事务内核对 `timeline_meta.revision` 后全量替换并递增版本；服务层冲突时重读最新快照并重放操作，最多 8 次。
+- 首次打开无 `timeline_meta` 时，读取旧 preferences `todone_timeline/timeline_blocks_v1`，迁移到六表；失败整体回滚，旧键只读保留。
+- 附件元数据按 block 与 override 写入 `timeline_attachment`，二进制仍在 `filesDir/timeline_attachments/`；`TimelineServices` 改为 `getAsync`，首页、前台提醒刷新与备份导出都从 RDB 读取。
+- 新增 `tests/timeline-rdb-service.test.mjs`（3 项）覆盖写入可见与 revision、CAS 冲突重放、删除与附件快照；schema 测试改为版本 1/2/3/4/5；`check-ci` 现为 **130 项全通过**。
+- 已做语法与可移植测试，但**未做 ArkTS 编译、Hypium、模拟器/真机**；附件清理、真实时区/重复日程和升级后旧时间线可读仍需设备验收。
+
 ## 阶段 6 — 收尾清理 + 文档 + 真机验收
 
-- 删除/归档 `matter_state` 旧 payload、旧 preferences 键、`AppState` 三个卡片字段（保留 N 个版本再删，不迁移完立刻删）。
-- 更新 [README](../README.md)（把「preferences 本地存储」改掉）、[数据模型](data-model.md)、[开发与验证](development.md)、产品规格与变更日志的未发布条目。
-- 全量 `check-ci` + 模拟器冒烟 + 真机验收卡片、提醒、杀进程重开、双进程并发。
+**已落地（本版本，2026-12-05）**：
+
+- 回执保留策略：[MatterSnapshot.ets](../app/entry/src/main/ets/domain/MatterSnapshot.ets) 新增 `RECEIPT_RETENTION = 500` 与 `keepLatestReceipts()`；[RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets) 每次提交成功后清理旧回执，只保留最近 500 条，清理失败只记日志、不影响已提交事项。
+- 旧数据暂不删除：`matter_state`、旧 preferences 键（`todone_store`/`app_state_v1`、时间线旧键、卡片迁移标记）和 `AppState` 三个卡片字段继续只读保留一个版本；本版先补保留/清理边界与注释，不执行不可回退的删表/删键。
+- `tests/matter-payload.test.mjs` 新增回执保留测试；`check-ci` 现为 **131 项全通过**。
+- README、数据模型、开发说明、TODO、变更日志已同步阶段 6 的“保留一个版本、下一版再删”口径。
+
+**未做**：真正删除 `matter_state`、旧 preferences 键和 `AppState` 三个卡片字段；模拟器冒烟与真机验收（卡片、提醒、杀进程重开、双进程并发）。这些需要下一版本在设备确认后再做，避免本版失去回退路径。
 
 ## 顺序理由
 
