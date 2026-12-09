@@ -4,7 +4,7 @@ import { router } from '@kit.ArkUI';
 import { MatterServices } from '../application/MatterServices';
 import { Colors, Radius, Space, TypeSize, TypeWeight } from '../common/Theme';
 import { SingleMatterCardView, SummaryCardView } from '../components/Cards';
-import { Matter } from '../model/Types';
+import { CardFormConfig, Matter } from '../model/Types';
 import { MatterStore } from '../store/MatterStore';
 
 @Entry
@@ -13,8 +13,8 @@ struct WidgetPreview {
   @State private savingMatter: boolean = false;
   private store: MatterStore = MatterStore.getInstance();
   @State matters: Matter[] = [];
-  @State selectedSingleId: string = '';
-  @State selectedSummaryIds: string[] = [];
+  @State private cardConfigs: CardFormConfig[] = [];
+  @State private selectedFormId: string = '';
   @State private readError: string = '';
   private unsubscribe?: () => void;
 
@@ -40,19 +40,13 @@ struct WidgetPreview {
 
   private loadState(): void {
     this.matters = this.store.activeMatters();
-    this.selectedSingleId = this.store.selectedSingleCardMatterId();
-    this.selectedSummaryIds = this.store.selectedSummaryCardMatterIds();
-  }
-
-  private singleMatter(): Matter | undefined {
-    return this.matters.find((matter: Matter) => matter.id === this.selectedSingleId);
+    this.cardConfigs = this.store.cardFormConfigs();
+    if (!this.cardConfigs.some((config: CardFormConfig) => config.formId === this.selectedFormId)) {
+      this.selectedFormId = this.cardConfigs.length > 0 ? this.cardConfigs[0].formId : '';
+    }
   }
 
   private singleMatterForPreview(): Matter {
-    const matter = this.singleMatter();
-    if (matter) {
-      return matter;
-    }
     return {
       id: '',
       title: '事项',
@@ -64,26 +58,107 @@ struct WidgetPreview {
     };
   }
 
-  private hasSingleMatter(): boolean {
-    return this.singleMatter() !== undefined;
+  private selectedConfig(): CardFormConfig | undefined {
+    return this.cardConfigs.find((config: CardFormConfig) => config.formId === this.selectedFormId);
   }
 
-  private summaryMatters(): Matter[] {
-    return this.selectedSummaryIds
-      .map((id: string) => this.matters.find((matter: Matter) => matter.id === id))
-      .filter((matter: Matter | undefined) => matter !== undefined) as Matter[];
+  private hasSelectedConfig(): boolean {
+    return this.selectedConfig() !== undefined;
   }
 
-  private summaryPrimaryTexts(): string[] {
-    return this.summaryMatters().map((matter: Matter) => this.store.cardPrimaryText(matter));
+  private selectedIsSummary(): boolean {
+    const config = this.selectedConfig();
+    return config ? config.formName === 'summary_card' : false;
   }
 
-  private summaryClusterColors(): string[] {
-    return this.summaryMatters().map((matter: Matter) => this.store.clusterColor(matter.clusterId));
+  private selectedIsCompact(): boolean {
+    const config = this.selectedConfig();
+    return config ? config.dimension === '2*2' : false;
   }
 
-  private isSummarySelected(id: string): boolean {
-    return this.selectedSummaryIds.includes(id);
+  private selectedIsWide(): boolean {
+    const config = this.selectedConfig();
+    return config ? config.dimension === '4*4' : false;
+  }
+
+  private dimensionLabel(dimension: string): string {
+    if (dimension === '2*2') {
+      return '2×2';
+    }
+    if (dimension === '2*4') {
+      return '2×4';
+    }
+    if (dimension === '4*4') {
+      return '4×4';
+    }
+    return '未知尺寸';
+  }
+
+  private selectedDimensionLabel(): string {
+    const config = this.selectedConfig();
+    return config ? this.dimensionLabel(config.dimension) : '';
+  }
+
+  private cardTypeLabel(config: CardFormConfig): string {
+    return config.formName === 'summary_card' ? '汇总卡' : '单事项卡';
+  }
+
+  private matterTitle(id: string): string {
+    const matter = this.matters.find((entry: Matter) => entry.id === id);
+    return matter ? matter.title : '未选择';
+  }
+
+  private cardSelectionSummary(config: CardFormConfig): string {
+    if (config.formName === 'summary_card') {
+      const ids = this.store.cardSummaryMatterIds(config.formId);
+      const titles = ids.map((id: string) => this.matterTitle(id))
+        .filter((title: string) => title !== '未选择');
+      return titles.length > 0 ? titles.join(' / ') : '未选择';
+    }
+    return this.matterTitle(this.store.cardSingleMatterId(config.formId));
+  }
+
+  private isConfigSingleSelected(config: CardFormConfig, id: string): boolean {
+    return this.store.cardSingleMatterId(config.formId) === id;
+  }
+
+  private isConfigSummarySelected(config: CardFormConfig, id: string): boolean {
+    return this.store.cardSummaryMatterIds(config.formId).includes(id);
+  }
+
+  private cardSummaryCount(config: CardFormConfig): number {
+    return this.store.cardSummaryMatterIds(config.formId).length;
+  }
+
+  private cardConfigKey(config: CardFormConfig): string {
+    const single = config.formName === 'summary_card' ? '' : this.store.cardSingleMatterId(config.formId);
+    const summary = config.formName === 'summary_card'
+      ? this.store.cardSummaryMatterIds(config.formId).join(',')
+      : '';
+    return config.formId + ':' + config.formName + ':' + single + ':' + summary;
+  }
+
+  private selectedSingleMatter(): Matter | undefined {
+    const config = this.selectedConfig();
+    return config ? this.store.cardSingleMatter(config.formId) : undefined;
+  }
+
+  private selectedSingleMatterForPreview(): Matter {
+    const matter = this.selectedSingleMatter();
+    return matter ? matter : this.singleMatterForPreview();
+  }
+
+  private selectedSummaryMatters(): Matter[] {
+    const config = this.selectedConfig();
+    return config ? this.store.cardSummaryMatters(config.formId) : [];
+  }
+
+  private selectedSummaryPrimaryTexts(): string[] {
+    return this.selectedSummaryMatters().map((matter: Matter) => this.store.cardPrimaryText(matter));
+  }
+
+  private selectedSummaryClusterColors(): string[] {
+    return this.selectedSummaryMatters().map((matter: Matter) => this.store.clusterColor(matter.clusterId));
   }
 
   private refreshDesktopCards(action?: string): void {
@@ -152,8 +227,7 @@ struct WidgetPreview {
             .alignItems(HorizontalAlign.Start);
           } else {
             this.CardSettingsPanel();
-            this.SingleCardPreview();
-            this.SummaryCardPreview();
+            this.SelectedCardPreview();
           }
         }
         .width('100%')
@@ -176,62 +250,116 @@ struct WidgetPreview {
   @Builder
   private CardSettingsPanel() {
     Column({ space: Space.md }) {
-      Text('单事项卡片显示')
+      Text('已添加的卡片')
         .fontSize(TypeSize.title)
         .fontWeight(TypeWeight.semibold)
         .fontColor(Colors.ink)
         .width('100%');
 
-      Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(this.matters, (matter: Matter) => {
-          Button(matter.title)
-            .type(ButtonType.Normal)
-            .constraintSize({ minHeight: 40 })
-            .fontSize(TypeSize.body)
-            .fontWeight(this.selectedSingleId === matter.id ? TypeWeight.semibold : TypeWeight.regular)
-            .fontColor(this.selectedSingleId === matter.id ? Colors.bg : Colors.inkSoft)
-            .backgroundColor(this.selectedSingleId === matter.id ? Colors.ink : Colors.wash)
-            .borderRadius(Radius.card)
-            .padding({ left: Space.md, right: Space.md })
-            .margin({ right: Space.sm, bottom: Space.sm })
-            .onClick(() => {
-              this.perform(async (): Promise<void> => {
-                await this.store.setSingleCardMatter(matter.id);
-                this.loadState();
-                this.refreshDesktopCards('已更新单事项卡片选择');
-              });
-            });
-        }, (matter: Matter) => matter.id);
-      }
+      Text('每张卡片独立选择显示的事项，预览跟随正在编辑的卡片。')
+        .fontSize(TypeSize.bodySmall)
+        .fontColor(Colors.inkMuted)
+        .width('100%');
 
-      Text('汇总卡片显示，最多 3 个事项')
-        .fontSize(TypeSize.title)
-        .fontWeight(TypeWeight.semibold)
-        .fontColor(Colors.ink)
-        .width('100%')
-        .padding({ top: Space.sm })
-        .border({ width: { top: 1 }, color: Colors.hairline });
+      if (this.cardConfigs.length === 0) {
+        Text('还没有添加桌面卡片。从桌面长按添加卡片后，可在这里为每张卡片选择事项。')
+          .fontSize(TypeSize.bodySmall)
+          .fontColor(Colors.inkMuted)
+          .width('100%');
+      } else {
+        ForEach(this.cardConfigs, (config: CardFormConfig) => {
+          Column({ space: Space.sm }) {
+            Row() {
+              Column({ space: Space.xs }) {
+                Text(this.cardTypeLabel(config) + ' · ' + this.dimensionLabel(config.dimension))
+                  .fontSize(TypeSize.body)
+                  .fontWeight(TypeWeight.semibold)
+                  .fontColor(Colors.ink)
+                  .width('100%');
+                Text(this.cardSelectionSummary(config))
+                  .fontSize(TypeSize.meta)
+                  .fontColor(Colors.inkMuted)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width('100%');
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start);
 
-      Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(this.matters, (matter: Matter) => {
-          Button(matter.title)
-            .type(ButtonType.Normal)
-            .constraintSize({ minHeight: 40 })
-            .fontSize(TypeSize.body)
-            .fontWeight(this.isSummarySelected(matter.id) ? TypeWeight.semibold : TypeWeight.regular)
-            .fontColor(this.isSummarySelected(matter.id) ? Colors.bg : Colors.inkSoft)
-            .backgroundColor(this.isSummarySelected(matter.id) ? Colors.ink : Colors.wash)
-            .borderRadius(Radius.card)
-            .padding({ left: Space.md, right: Space.md })
-            .margin({ right: Space.sm, bottom: Space.sm })
-            .onClick(() => {
-              this.perform(async (): Promise<void> => {
-                await this.store.toggleSummaryCardMatter(matter.id);
-                this.loadState();
-                this.refreshDesktopCards('已更新汇总卡片选择');
-              });
-            });
-        }, (matter: Matter) => matter.id);
+              Button(this.selectedFormId === config.formId ? '收起' : '编辑')
+                .type(ButtonType.Normal)
+                .constraintSize({ minHeight: 36 })
+                .fontSize(TypeSize.bodySmall)
+                .fontWeight(TypeWeight.semibold)
+                .fontColor(Colors.ink)
+                .backgroundColor(Colors.card)
+                .borderRadius(Radius.card)
+                .padding({ left: Space.md, right: Space.md })
+                .onClick(() => {
+                  this.selectedFormId = this.selectedFormId === config.formId ? '' : config.formId;
+                });
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center);
+
+            if (this.selectedFormId === config.formId) {
+              if (config.formName === 'summary_card') {
+                Flex({ wrap: FlexWrap.Wrap }) {
+                  ForEach(this.matters, (matter: Matter) => {
+                    Button(matter.title)
+                      .type(ButtonType.Normal)
+                      .constraintSize({ minHeight: 40 })
+                      .fontSize(TypeSize.body)
+                      .fontWeight(this.isConfigSummarySelected(config, matter.id) ? TypeWeight.semibold : TypeWeight.regular)
+                      .fontColor(this.isConfigSummarySelected(config, matter.id) ? Colors.bg : Colors.inkSoft)
+                      .backgroundColor(this.isConfigSummarySelected(config, matter.id) ? Colors.ink : Colors.wash)
+                      .borderRadius(Radius.card)
+                      .padding({ left: Space.md, right: Space.md })
+                      .margin({ right: Space.sm, bottom: Space.sm })
+                      .onClick(() => {
+                        this.perform(async (): Promise<void> => {
+                          await this.store.toggleCardSummaryMatter(config.formId, matter.id);
+                          this.loadState();
+                          this.refreshDesktopCards('已更新汇总卡片');
+                        });
+                      });
+                  }, (matter: Matter) => config.formId + ':' + matter.id);
+                }
+                Text('已选 ' + this.cardSummaryCount(config) + ' / 3')
+                  .fontSize(TypeSize.meta)
+                  .fontColor(Colors.inkMuted)
+                  .width('100%');
+              } else {
+                Flex({ wrap: FlexWrap.Wrap }) {
+                  ForEach(this.matters, (matter: Matter) => {
+                    Button(matter.title)
+                      .type(ButtonType.Normal)
+                      .constraintSize({ minHeight: 40 })
+                      .fontSize(TypeSize.body)
+                      .fontWeight(this.isConfigSingleSelected(config, matter.id) ? TypeWeight.semibold : TypeWeight.regular)
+                      .fontColor(this.isConfigSingleSelected(config, matter.id) ? Colors.bg : Colors.inkSoft)
+                      .backgroundColor(this.isConfigSingleSelected(config, matter.id) ? Colors.ink : Colors.wash)
+                      .borderRadius(Radius.card)
+                      .padding({ left: Space.md, right: Space.md })
+                      .margin({ right: Space.sm, bottom: Space.sm })
+                      .onClick(() => {
+                        this.perform(async (): Promise<void> => {
+                          await this.store.setCardSingleMatter(config.formId, matter.id);
+                          this.loadState();
+                          this.refreshDesktopCards('已更新单事项卡片');
+                        });
+                      });
+                  }, (matter: Matter) => config.formId + ':' + matter.id);
+                }
+              }
+            }
+          }
+          .width('100%')
+          .padding(Space.md)
+          .backgroundColor(Colors.wash)
+          .borderRadius(Radius.card)
+          .border({ width: 1, color: Colors.hairline });
+        }, (config: CardFormConfig) => this.cardConfigKey(config));
       }
 
       Button('刷新桌面卡片')
@@ -255,33 +383,78 @@ struct WidgetPreview {
   }
 
   @Builder
-  private SingleCardPreview() {
-    if (this.hasSingleMatter()) {
-      Text('单事项卡片预览')
-        .fontSize(TypeSize.title)
-        .fontWeight(TypeWeight.semibold)
-        .fontColor(Colors.ink)
-        .width('100%');
-      SingleMatterCardView({
-        matter: this.singleMatterForPreview(),
-        primaryText: this.store.cardPrimaryText(this.singleMatterForPreview()),
-        quickActionLabel: this.store.cardQuickActionLabel(this.singleMatterForPreview()),
-        clusterColor: this.store.clusterColor(this.singleMatterForPreview().clusterId)
-      });
-    }
-  }
-
-  @Builder
-  private SummaryCardPreview() {
-    Text('汇总卡片预览')
+  private SelectedCardPreview() {
+    Text('选中卡片预览')
       .fontSize(TypeSize.title)
       .fontWeight(TypeWeight.semibold)
       .fontColor(Colors.ink)
       .width('100%');
-    SummaryCardView({
-      matters: this.summaryMatters(),
-      primaryTexts: this.summaryPrimaryTexts(),
-      clusterColors: this.summaryClusterColors()
-    });
+
+    if (!this.hasSelectedConfig()) {
+      Text('在上方选择一张卡片查看预览')
+        .fontSize(TypeSize.bodySmall)
+        .fontColor(Colors.inkMuted)
+        .width('100%');
+    } else if (this.selectedIsSummary()) {
+      Text('汇总卡 · ' + this.selectedDimensionLabel())
+        .fontSize(TypeSize.meta)
+        .fontColor(Colors.inkMuted)
+        .width('100%');
+      if (this.selectedIsWide()) {
+        Column() {
+          SummaryCardView({
+            matters: this.selectedSummaryMatters(),
+            primaryTexts: this.selectedSummaryPrimaryTexts(),
+            clusterColors: this.selectedSummaryClusterColors(),
+            wide: true
+          });
+        }
+        .width('100%')
+        .height(320);
+      } else {
+        Column() {
+          SummaryCardView({
+            matters: this.selectedSummaryMatters(),
+            primaryTexts: this.selectedSummaryPrimaryTexts(),
+            clusterColors: this.selectedSummaryClusterColors(),
+            wide: false
+          });
+        }
+        .width('100%')
+        .height(200);
+      }
+    } else {
+      Text('单事项卡 · ' + this.selectedDimensionLabel())
+        .fontSize(TypeSize.meta)
+        .fontColor(Colors.inkMuted)
+        .width('100%');
+      if (this.selectedIsCompact()) {
+        Column() {
+          SingleMatterCardView({
+            matter: this.selectedSingleMatterForPreview(),
+            primaryText: this.store.cardPrimaryText(this.selectedSingleMatterForPreview()),
+            secondaryText: this.store.cardSecondaryText(this.selectedSingleMatterForPreview()),
+            quickActionLabel: this.store.cardQuickActionLabel(this.selectedSingleMatterForPreview()),
+            clusterColor: this.store.clusterColor(this.selectedSingleMatterForPreview().clusterId),
+            compact: true
+          });
+        }
+        .width(160)
+        .height(160);
+      } else {
+        Column() {
+          SingleMatterCardView({
+            matter: this.selectedSingleMatterForPreview(),
+            primaryText: this.store.cardPrimaryText(this.selectedSingleMatterForPreview()),
+            secondaryText: this.store.cardSecondaryText(this.selectedSingleMatterForPreview()),
+            quickActionLabel: this.store.cardQuickActionLabel(this.selectedSingleMatterForPreview()),
+            clusterColor: this.store.clusterColor(this.selectedSingleMatterForPreview().clusterId),
+            compact: false
+          });
+        }
+        .width('100%')
+        .height(200);
+      }
+    }
   }
 }

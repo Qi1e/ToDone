@@ -112,7 +112,7 @@ interface AppState {
 - [创建业务](../app/entry/src/main/ets/domain/DefaultMatterService.ets) 在独立快照中校验并一次提交事项、初始文字项与关联，避免校验失败留下部分数据。
 - [共享引用规则](../app/entry/src/main/ets/domain/MatterLinks.ets) 同时供旧 MatterStore 与新创建服务使用，保持一层独立引用语义。
 - MatterStore 作为旧页面与系统卡片的异步门面，所有修改委托统一事务仓库。[RDB 适配器](../app/entry/src/main/ets/store/RdbMatterPersistence.ets) 负责事项存储；preferences 适配器继续服务时间线。
-- 现有 AppState 还包含 `singleCardMatterId`、`summaryCardMatterIds`、`cardFormIds`，字段以 Types.ets 为准，新服务整份保留这些字段。
+- 现有 AppState 还包含 `singleCardMatterId`、`summaryCardMatterIds`、`cardFormIds` 与 `cardFormDimensions`。`cardFormDimensions` 现在按 formId 保存每张卡的尺寸、表单类型、`singleMatterId` 和 `summaryMatterIds`；旧卡缺少 per-form 选择时回退全局字段。字段以 Types.ets 为准，新服务整份保留这些字段。尺寸为空表示旧卡片，按原布局显示，移除重加后写入。
 - 写入契约已从 `commitState(oldSnapshot)` 改为 `transact(operation, change)`。失败结果中的事项 ID 是待确认请求的稳定 ID，不表示事项已发布或保存。重试原操作，持久化确认后才发布视图。
 - [内存 Mock](../app/entry/src/main/ets/mocks/MockMatterService.ets) 与真实实现复用相同业务规则，只替换仓库，不接触 SDK、preferences 或卡片。
 

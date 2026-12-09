@@ -22,10 +22,10 @@ export default class EntryFormAbility extends FormExtensionAbility {
 
   onAddForm(want: Want): formBindingData.FormBindingData {
     const formId = this.extractFormId(want);
-    this.synchronize(formId);
-    const initial = createCardBindingData(this.store, formId);
-    initial.secondary = '正在读取事项';
-    return formBindingData.createFormBindingData(initial);
+    const dimension = this.extractFormDimension(want);
+    const formName = this.extractFormName(want);
+    this.synchronize(formId, undefined, dimension, formName);
+    return formBindingData.createFormBindingData(createCardBindingData(this.store, formId, dimension, formName));
   }
 
   onUpdateForm(formId: string): void {
@@ -53,26 +53,32 @@ export default class EntryFormAbility extends FormExtensionAbility {
     }
   }
 
-  private async synchronize(formId: string, event?: CardEvent): Promise<void> {
+  private async synchronize(formId: string, event?: CardEvent, dimension: string = '',
+    formName: string = ''): Promise<void> {
     try {
       await this.store.init(this.context);
-      if (!this.store.cardFormIds().includes(formId)) await this.store.rememberCardForm(formId);
+      if (!this.store.cardFormIds().includes(formId) || dimension.length > 0 || formName.length > 0) {
+        await this.store.rememberCardForm(formId, dimension, formName);
+      }
       if (event && event.matterId) {
         if (event.action === 'record') {
           await this.store.addEventRecord(event.matterId, undefined, event.operationId);
         } else if (event.action === 'counter') {
           await this.store.addCounterEntry(event.matterId, event.value, event.operationId);
+        } else if (event.action === 'daily_once') {
+          await this.store.markDailyOnce(event.matterId, event.operationId);
         }
       }
     } catch (error) {
-      const data = createCardBindingData(this.store, formId);
+      const data = createCardBindingData(this.store, formId, '', this.store.cardFormName(formId));
       data.saveError = matterErrorMessage(error as Error);
       await formProvider.updateForm(formId, formBindingData.createFormBindingData(data)).catch(() => {
         console.error('ToDone 卡片错误提示更新失败');
       });
       return;
     }
-    await formProvider.updateForm(formId, formBindingData.createFormBindingData(createCardBindingData(this.store, formId)))
+    await formProvider.updateForm(formId, formBindingData.createFormBindingData(
+      createCardBindingData(this.store, formId, '', this.store.cardFormName(formId))))
       .catch(() => { console.error('ToDone 数据已保存，当前卡片刷新待重试'); });
     refreshKnownCards(this.store);
   }
@@ -83,6 +89,40 @@ export default class EntryFormAbility extends FormExtensionAbility {
       return '';
     }
     const value = params[formInfo.FormParam.IDENTITY_KEY];
+    if (value === undefined || value === null) {
+      return '';
+    }
+    return `${value}`;
+  }
+
+  private extractFormDimension(want: Want): string {
+    const params = want.parameters;
+    if (!params) {
+      return '';
+    }
+    const value = params[formInfo.FormParam.DIMENSION_KEY];
+    if (value === undefined || value === null) {
+      return '';
+    }
+    const dimension = Number(`${value}`);
+    if (dimension === formInfo.FormDimension.Dimension_2_2) {
+      return '2*2';
+    }
+    if (dimension === formInfo.FormDimension.Dimension_2_4) {
+      return '2*4';
+    }
+    if (dimension === formInfo.FormDimension.Dimension_4_4) {
+      return '4*4';
+    }
+    return '';
+  }
+
+  private extractFormName(want: Want): string {
+    const params = want.parameters;
+    if (!params) {
+      return '';
+    }
+    const value = params[formInfo.FormParam.NAME_KEY];
     if (value === undefined || value === null) {
       return '';
     }
@@ -105,6 +145,14 @@ export default class EntryFormAbility extends FormExtensionAbility {
       return {
         action: 'record',
         matterId: normalized.substring('record:'.length),
+        value: 0,
+        operationId
+      };
+    }
+    if (normalized.startsWith('daily_once:')) {
+      return {
+        action: 'daily_once',
+        matterId: normalized.substring('daily_once:'.length),
         value: 0,
         operationId
       };

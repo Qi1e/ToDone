@@ -17,7 +17,8 @@ export function refreshKnownCards(store: MatterStore): CardRefreshResult {
   }
 
   formIds.forEach((formId: string) => {
-    const data = formBindingData.createFormBindingData(createCardBindingData(store, formId));
+    const data = formBindingData.createFormBindingData(
+      createCardBindingData(store, formId, '', store.cardFormName(formId)));
     formProvider.updateForm(formId, data).then(() => {
     }).catch(() => {
     });

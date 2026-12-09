@@ -5,7 +5,7 @@ import { MatterState } from '../domain/MatterState';
 import { MatterDataError, emptyMatterState } from '../domain/MatterSnapshot';
 import { TransactionalMatterRepository } from '../domain/TransactionalMatterRepository';
 import { createId } from '../model/Defaults';
-import { AppState, ChecklistItem, CounterConfig, CreateMatterIntent, DateMode, DeadlineConfig,
+import { AppState, CardFormConfig, ChecklistItem, CounterConfig, CounterMode, CreateMatterIntent, DateMode, DeadlineConfig,
   EventRecordEntry, Matter, ModuleType } from '../model/Types';
 import { RdbMatterPersistence } from './RdbMatterPersistence';
 
@@ -162,6 +162,10 @@ export class MatterStore implements MatterRepository {
     return this.view().todayEventCount(matterId);
   }
 
+  totalEventCount(matterId: string): number {
+    return this.view().totalEventCount(matterId);
+  }
+
   addCounterEntry(matterId: string, value: number, operationId?: string): Promise<void> {
     return this.change('addCounterEntry', JSON.stringify([matterId, value]),
       (state: MatterState) => state.addCounterEntry(matterId, value), operationId);
@@ -174,6 +178,11 @@ export class MatterStore implements MatterRepository {
 
   counterSettings(matterId: string): CounterConfig {
     return this.view().counterSettings(matterId);
+  }
+
+  setCounterMode(matterId: string, mode: CounterMode, operationId?: string): Promise<void> {
+    return this.change('setCounterMode', JSON.stringify([matterId, mode]),
+      (state: MatterState) => state.setCounterMode(matterId, mode), operationId);
   }
 
   counterStep(matterId: string): number {
@@ -271,6 +280,10 @@ export class MatterStore implements MatterRepository {
     return this.view().cardPrimaryText(matter);
   }
 
+  cardSecondaryText(matter: Matter): string {
+    return this.view().cardSecondaryText(matter);
+  }
+
   cardQuickActionType(matter: Matter): string {
     return this.view().cardQuickActionType(matter);
   }
@@ -309,9 +322,9 @@ export class MatterStore implements MatterRepository {
       (state: MatterState) => state.toggleSummaryCardMatter(id), operationId);
   }
 
-  rememberCardForm(formId: string, operationId?: string): Promise<void> {
-    return this.change('rememberCardForm', JSON.stringify([formId]),
-      (state: MatterState) => state.rememberCardForm(formId), operationId);
+  rememberCardForm(formId: string, dimension: string = '', formName: string = '', operationId?: string): Promise<void> {
+    return this.change('rememberCardForm', JSON.stringify([formId, dimension, formName]),
+      (state: MatterState) => state.rememberCardForm(formId, dimension, formName), operationId);
   }
 
   removeCardForm(formId: string, operationId?: string): Promise<void> {
@@ -321,6 +334,48 @@ export class MatterStore implements MatterRepository {
 
   cardFormIds(): string[] {
     return this.view().cardFormIds();
+  }
+
+  cardFormConfigs(): CardFormConfig[] {
+    return this.view().cardFormConfigs();
+  }
+
+  cardSingleMatterId(formId: string): string {
+    return this.view().cardSingleMatterId(formId);
+  }
+
+  cardSingleMatter(formId: string): Matter | undefined {
+    return this.view().cardSingleMatter(formId);
+  }
+
+  cardSummaryMatterIds(formId: string): string[] {
+    return this.view().cardSummaryMatterIds(formId);
+  }
+
+  cardSummaryMatters(formId: string): Matter[] {
+    return this.view().cardSummaryMatters(formId);
+  }
+
+  isCardSummaryMatterSelected(formId: string, id: string): boolean {
+    return this.view().isCardSummaryMatterSelected(formId, id);
+  }
+
+  setCardSingleMatter(formId: string, matterId: string, operationId?: string): Promise<void> {
+    return this.change('setCardSingleMatter', JSON.stringify([formId, matterId]),
+      (state: MatterState) => state.setCardSingleMatter(formId, matterId), operationId);
+  }
+
+  toggleCardSummaryMatter(formId: string, matterId: string, operationId?: string): Promise<void> {
+    return this.change('toggleCardSummaryMatter', JSON.stringify([formId, matterId]),
+      (state: MatterState) => state.toggleCardSummaryMatter(formId, matterId), operationId);
+  }
+
+  cardFormDimension(formId: string): string {
+    return this.view().cardFormDimension(formId);
+  }
+
+  cardFormName(formId: string): string {
+    return this.view().cardFormName(formId);
   }
 
   addDeckExamples(operationId?: string): Promise<number> {

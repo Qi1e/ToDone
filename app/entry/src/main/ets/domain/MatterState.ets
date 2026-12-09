@@ -1,6 +1,6 @@
 import { canLinkMatterInState } from './MatterLinks';
 import { MatterDataError } from './MatterSnapshot';
-import { dateModeLabel, dateSummary, isToday } from '../common/DateFormat';
+import { dateModeLabel, dateSummary, daysUntil, isToday, pad2 } from '../common/DateFormat';
 import {
   appendDeckExamples,
   CLUSTER_COLORS,
@@ -13,11 +13,13 @@ import {
 } from '../model/Defaults';
 import {
   AppState,
+  CardFormConfig,
   ChecklistItem,
   Cluster,
   CounterEntry,
   CreateMatterIntent,
   CounterConfig,
+  CounterMode,
   DeadlineConfig,
   DateMode,
   EventRecordEntry,
@@ -296,6 +298,10 @@ export class MatterState {
     }).length;
   }
 
+  totalEventCount(matterId: string): number {
+    return this.state.eventRecords.filter((entry: EventRecordEntry) => entry.matterId === matterId).length;
+  }
+
   addCounterEntry(matterId: string, value: number): void {
     if (!this.findMatter(matterId)) throw new MatterDataError('MAT-MISSING', '事项已不存在，请重新加载');
     if (!Number.isFinite(value)) throw new MatterDataError('MAT-VALUE', '请输入有效数值');
@@ -311,16 +317,34 @@ export class MatterState {
   }
 
   markDailyOnce(matterId: string): void {
-    const done = this.state.counterEntries.some((entry: CounterEntry) => {
-      return entry.matterId === matterId && isToday(entry.timestamp) && entry.value === 1;
-    });
-    if (!done) {
+    if (!this.dailyOnceDoneToday(matterId)) {
       this.addCounterEntry(matterId, 1);
     }
   }
 
+  private dailyOnceDoneToday(matterId: string): boolean {
+    return this.state.counterEntries.some((entry: CounterEntry) => {
+      return entry.matterId === matterId && isToday(entry.timestamp) && entry.value === 1;
+    });
+  }
+
   counterSettings(matterId: string): CounterConfig {
     return this.readConfig<CounterConfig>(matterId, ModuleType.Counter, { mode: 'fixed' });
+  }
+
+  setCounterMode(matterId: string, mode: CounterMode): void {
+    const matter = this.findMatter(matterId);
+    if (!matter || !this.hasModule(matter, ModuleType.Counter)) {
+      return;
+    }
+    const current = this.counterSettings(matterId);
+    const next: CounterConfig = {
+      mode,
+      unit: current.unit,
+      initialValue: current.initialValue,
+      fixedSteps: current.fixedSteps
+    };
+    this.writeConfig(matterId, ModuleType.Counter, next);
   }
 
   counterStep(matterId: string): number {
@@ -539,15 +563,38 @@ export class MatterState {
       return `今日 ${this.todayEventCount(matter.id)} 次`;
     }
     if (this.hasModule(matter, ModuleType.Counter)) {
-      return `今日 ${this.counterToday(matter.id)}，累计 ${this.counterTotal(matter.id)}`;
+      if (this.counterSettings(matter.id).mode === 'daily_once') {
+        return this.dailyOnceDoneToday(matter.id) ? '今日 已完成' : '今日 未完成';
+      }
+      return `今日 ${this.counterToday(matter.id)}`;
     }
     if (this.hasModule(matter, ModuleType.Checklist)) {
       return this.listSummaryText(matter.id);
     }
     if (this.hasModule(matter, ModuleType.Countdown)) {
-      return this.countdownText(matter.id);
+      return this.deadlineCountdownText(matter.id);
+    }
+    if (this.hasModule(matter, ModuleType.Note)) {
+      const note = this.getNote(matter.id);
+      return note.length > 0 ? note : (matter.description ?? '未填写说明');
     }
     return this.moduleSummary(matter);
+  }
+
+  cardSecondaryText(matter: Matter): string {
+    if (this.hasModule(matter, ModuleType.EventRecord)) {
+      return `累计 ${this.totalEventCount(matter.id)} 次`;
+    }
+    if (this.hasModule(matter, ModuleType.Counter)) {
+      return `累计 ${this.counterTotal(matter.id)}`;
+    }
+    if (this.hasModule(matter, ModuleType.Checklist)) {
+      return this.checklistRemainingText(matter.id);
+    }
+    if (this.hasModule(matter, ModuleType.Countdown)) {
+      return this.deadlineDateText(matter.id);
+    }
+    return matter.description ?? '';
   }
 
   cardQuickActionType(matter: Matter): string {
@@ -555,6 +602,9 @@ export class MatterState {
       return 'record';
     }
     if (this.hasModule(matter, ModuleType.Counter)) {
+      if (this.counterSettings(matter.id).mode === 'daily_once') {
+        return 'daily_once';
+      }
       return 'counter:' + this.counterStep(matter.id);
     }
     return 'open';
@@ -565,10 +615,42 @@ export class MatterState {
     if (action === 'record') {
       return '记录';
     }
+    if (action === 'daily_once') {
+      return '今日一次';
+    }
     if (action.startsWith('counter:')) {
       return '+' + this.counterStep(matter.id);
     }
     return '打开';
+  }
+
+  private deadlineCountdownText(matterId: string): string {
+    const deadline = this.getDeadline(matterId);
+    if (!deadline) {
+      return '未设置日期';
+    }
+    const days = daysUntil(deadline.timestamp);
+    if (deadline.mode === 'elapsed') {
+      return `已过 ${-days} 天`;
+    }
+    if (days === 0) {
+      return '就是今天';
+    }
+    return days > 0 ? `还剩 ${days} 天` : `已过 ${-days} 天`;
+  }
+
+  private deadlineDateText(matterId: string): string {
+    const deadline = this.getDeadline(matterId);
+    if (!deadline) {
+      return '';
+    }
+    const date = new Date(deadline.timestamp);
+    return `截止 ${pad2(date.getMonth() + 1)}.${pad2(date.getDate())}`;
+  }
+
+  private checklistRemainingText(matterId: string): string {
+    const remaining = this.checklistItemsFor(matterId).filter((item: ChecklistItem) => !item.completed).length;
+    return `剩余 ${remaining} 项`;
   }
 
   selectedSingleCardMatterId(): string {
@@ -593,9 +675,12 @@ export class MatterState {
   }
 
   selectedSummaryCardMatterIds(): string[] {
+    return this.activeSummaryIds(this.state.summaryCardMatterIds);
+  }
+
+  private activeSummaryIds(ids: string[]): string[] {
     const activeIds = this.activeMatters().map((matter: Matter) => matter.id);
-    const selected = this.state.summaryCardMatterIds.filter((id: string) => activeIds.includes(id));
-    return selected.slice(0, 3);
+    return ids.filter((id: string) => activeIds.includes(id)).slice(0, 3);
   }
 
   selectedSummaryCardMatters(): Matter[] {
@@ -626,19 +711,141 @@ export class MatterState {
     this.state.summaryCardMatterIds = nextIds;
   }
 
-  rememberCardForm(formId: string): void {
-    if (formId.length === 0 || this.state.cardFormIds.includes(formId)) {
+  rememberCardForm(formId: string, dimension: string = '', formName: string = ''): void {
+    if (formId.length === 0) {
       return;
     }
-    this.state.cardFormIds.push(formId);
+    if (!this.state.cardFormIds.includes(formId)) {
+      this.state.cardFormIds.push(formId);
+    }
+    const records = this.state.cardFormDimensions ?? [];
+    const existing = records.find((record: CardFormConfig) => record.formId === formId);
+    if (existing) {
+      if (dimension.length > 0) {
+        existing.dimension = dimension;
+      }
+      if (formName.length > 0) {
+        existing.formName = formName;
+      }
+    } else {
+      const record: CardFormConfig = { formId, dimension, formName };
+      if (formName === 'single_matter_card') {
+        record.singleMatterId = this.selectedSingleCardMatterId();
+      } else if (formName === 'summary_card') {
+        record.summaryMatterIds = this.selectedSummaryCardMatterIds();
+      }
+      records.push(record);
+    }
+    this.state.cardFormDimensions = records;
   }
 
   removeCardForm(formId: string): void {
     this.state.cardFormIds = this.state.cardFormIds.filter((id: string) => id !== formId);
+    this.state.cardFormDimensions = (this.state.cardFormDimensions ?? [])
+      .filter((record: CardFormConfig) => record.formId !== formId);
   }
 
   cardFormIds(): string[] {
     return this.state.cardFormIds.slice();
+  }
+
+  cardFormConfigs(): CardFormConfig[] {
+    return (this.state.cardFormDimensions ?? []).slice();
+  }
+
+  cardFormConfig(formId: string): CardFormConfig | undefined {
+    return (this.state.cardFormDimensions ?? [])
+      .find((entry: CardFormConfig) => entry.formId === formId);
+  }
+
+  private ensureCardFormConfig(formId: string): CardFormConfig {
+    const records = this.state.cardFormDimensions ?? [];
+    let config = records.find((entry: CardFormConfig) => entry.formId === formId);
+    if (!config) {
+      config = { formId, dimension: '', formName: '' };
+      records.push(config);
+      this.state.cardFormDimensions = records;
+    }
+    if (!this.state.cardFormIds.includes(formId)) {
+      this.state.cardFormIds.push(formId);
+    }
+    return config;
+  }
+
+  cardFormDimension(formId: string): string {
+    const config = this.cardFormConfig(formId);
+    return config ? config.dimension : '';
+  }
+
+  cardFormName(formId: string): string {
+    const config = this.cardFormConfig(formId);
+    return config && config.formName ? config.formName : '';
+  }
+
+  cardSingleMatterId(formId: string): string {
+    const config = this.cardFormConfig(formId);
+    if (config && config.singleMatterId) {
+      const matter = this.findMatter(config.singleMatterId);
+      if (matter && !matter.archived) {
+        return matter.id;
+      }
+    }
+    return this.selectedSingleCardMatterId();
+  }
+
+  cardSingleMatter(formId: string): Matter | undefined {
+    return this.findMatter(this.cardSingleMatterId(formId));
+  }
+
+  cardSummaryMatterIds(formId: string): string[] {
+    const config = this.cardFormConfig(formId);
+    if (config && config.summaryMatterIds) {
+      return this.activeSummaryIds(config.summaryMatterIds);
+    }
+    return this.selectedSummaryCardMatterIds();
+  }
+
+  cardSummaryMatters(formId: string): Matter[] {
+    return this.cardSummaryMatterIds(formId)
+      .map((id: string) => this.findMatter(id))
+      .filter((matter: Matter | undefined) => matter !== undefined) as Matter[];
+  }
+
+  isCardSummaryMatterSelected(formId: string, id: string): boolean {
+    return this.cardSummaryMatterIds(formId).includes(id);
+  }
+
+  setCardSingleMatter(formId: string, matterId: string): void {
+    if (formId.length === 0) {
+      return;
+    }
+    const matter = this.findMatter(matterId);
+    if (!matter || matter.archived) {
+      return;
+    }
+    this.ensureCardFormConfig(formId).singleMatterId = matterId;
+  }
+
+  toggleCardSummaryMatter(formId: string, matterId: string): void {
+    if (formId.length === 0) {
+      return;
+    }
+    const matter = this.findMatter(matterId);
+    if (!matter || matter.archived) {
+      return;
+    }
+    const config = this.ensureCardFormConfig(formId);
+    const nextIds = this.cardSummaryMatterIds(formId);
+    const index = nextIds.indexOf(matterId);
+    if (index >= 0) {
+      nextIds.splice(index, 1);
+    } else {
+      if (nextIds.length >= 3) {
+        nextIds.shift();
+      }
+      nextIds.push(matterId);
+    }
+    config.summaryMatterIds = nextIds;
   }
 
   addDeckExamples(): number {

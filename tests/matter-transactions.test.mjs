@@ -252,3 +252,110 @@ test('两个独立进程使用 SQLite CAS，共同从旧版本开始并发计数
   assert.equal(count(restarted.readState(), matterId), 32);
   assert.equal((await storage.read()).revision, 32);
 });
+
+test('卡片主副指标与快捷动作随计数模式变化，每日一次去重，记录副指标为累计次数', () => {
+  const { state, matterId } = initialState();
+  const view = () => new MatterState(state);
+  const matter = () => state.matters.find(m => m.id === matterId);
+
+  assert.equal(view().cardPrimaryText(matter()), '今日 0');
+  assert.equal(view().cardSecondaryText(matter()), '累计 0');
+  assert.equal(view().cardQuickActionType(matter()), 'counter:1');
+  assert.equal(view().cardQuickActionLabel(matter()), '+1');
+
+  view().setCounterMode(matterId, 'daily_once');
+  assert.equal(view().cardQuickActionType(matter()), 'daily_once');
+  assert.equal(view().cardQuickActionLabel(matter()), '今日一次');
+  assert.equal(view().cardPrimaryText(matter()), '今日 未完成');
+
+  view().markDailyOnce(matterId);
+  assert.equal(view().cardPrimaryText(matter()), '今日 已完成');
+  assert.equal(view().cardSecondaryText(matter()), '累计 1');
+  view().markDailyOnce(matterId);
+  assert.equal(view().counterTotal(matterId), 1);
+
+  view().setCounterMode(matterId, 'fixed');
+  assert.equal(view().cardQuickActionType(matter()), 'counter:1');
+
+  const recordState = emptyMatterState();
+  const record = new MatterState(recordState).addMatter({ title: '打卡', enabledModuleTypes: [ModuleType.EventRecord] });
+  const recordView = new MatterState(recordState);
+  recordView.addEventRecord(record.id);
+  recordView.addEventRecord(record.id);
+  assert.equal(recordView.cardPrimaryText(record), '今日 2 次');
+  assert.equal(recordView.cardSecondaryText(record), '累计 2 次');
+});
+
+test('卡片尺寸按 formId 保存，刷新不覆盖，移除后清理', () => {
+  const state = emptyMatterState();
+  const view = new MatterState(state);
+  view.rememberCardForm('form-2x2', '2*2', 'single_matter_card');
+  view.rememberCardForm('form-2x4', '2*4', 'single_matter_card');
+  assert.equal(view.cardFormDimension('form-2x2'), '2*2');
+  assert.equal(view.cardFormName('form-2x2'), 'single_matter_card');
+  assert.equal(view.cardFormDimension('form-2x4'), '2*4');
+
+  view.rememberCardForm('form-2x2');
+  assert.equal(view.cardFormDimension('form-2x2'), '2*2');
+  assert.equal(view.cardFormName('form-2x2'), 'single_matter_card');
+
+  view.rememberCardForm('form-2x2', '4*4', 'summary_card');
+  assert.equal(view.cardFormDimension('form-2x2'), '4*4');
+  assert.equal(view.cardFormName('form-2x2'), 'summary_card');
+
+  view.removeCardForm('form-2x2');
+  assert.deepEqual(view.cardFormIds(), ['form-2x4']);
+  assert.equal(view.cardFormDimension('form-2x2'), '');
+  assert.equal(view.cardFormName('form-2x2'), '');
+});
+
+test('汇总卡选中的事项按选择顺序生成真实行数据', () => {
+  const state = emptyMatterState();
+  const view = new MatterState(state);
+  const first = view.addMatter({ title: '甲' });
+  const second = view.addMatter({ title: '乙' });
+  const third = view.addMatter({ title: '丙' });
+  view.toggleSummaryCardMatter(first.id);
+  view.toggleSummaryCardMatter(second.id);
+  view.toggleSummaryCardMatter(third.id);
+
+  const matters = view.selectedSummaryCardMatters();
+  assert.deepEqual(matters.map(matter => matter.title), ['甲', '乙', '丙']);
+});
+
+test('每张卡片独立保存单事项和汇总选择，旧卡回退全局默认', () => {
+  const state = emptyMatterState();
+  const view = new MatterState(state);
+  const first = view.addMatter({ title: '甲' });
+  const second = view.addMatter({ title: '乙' });
+  const third = view.addMatter({ title: '丙' });
+  const fourth = view.addMatter({ title: '丁' });
+
+  view.rememberCardForm('single-a', '2*2', 'single_matter_card');
+  view.rememberCardForm('single-b', '2*4', 'single_matter_card');
+  view.setCardSingleMatter('single-a', first.id);
+  view.setCardSingleMatter('single-b', second.id);
+  assert.equal(view.cardSingleMatterId('single-a'), first.id);
+  assert.equal(view.cardSingleMatterId('single-b'), second.id);
+  assert.equal(view.cardSingleMatter('single-a').title, '甲');
+  assert.equal(view.cardSingleMatter('single-b').title, '乙');
+
+  view.rememberCardForm('summary-a', '2*4', 'summary_card');
+  view.rememberCardForm('summary-b', '4*4', 'summary_card');
+  view.toggleCardSummaryMatter('summary-a', first.id);
+  view.toggleCardSummaryMatter('summary-a', second.id);
+  view.toggleCardSummaryMatter('summary-a', third.id);
+  view.toggleCardSummaryMatter('summary-b', second.id);
+  assert.deepEqual(view.cardSummaryMatterIds('summary-a'), [first.id, second.id, third.id]);
+  assert.deepEqual(view.cardSummaryMatterIds('summary-b'), [second.id]);
+  assert.equal(view.isCardSummaryMatterSelected('summary-a', third.id), true);
+  assert.equal(view.isCardSummaryMatterSelected('summary-b', third.id), false);
+  assert.deepEqual(view.cardSummaryMatters('summary-a').map(matter => matter.title), ['甲', '乙', '丙']);
+
+  view.toggleCardSummaryMatter('summary-a', fourth.id);
+  assert.deepEqual(view.cardSummaryMatterIds('summary-a'), [second.id, third.id, fourth.id]);
+
+  assert.equal(view.cardFormConfigs().length, 4);
+  assert.equal(view.cardSingleMatterId('legacy-form'), view.selectedSingleCardMatterId());
+  assert.deepEqual(view.cardSummaryMatterIds('legacy-form'), view.selectedSummaryCardMatterIds());
+});

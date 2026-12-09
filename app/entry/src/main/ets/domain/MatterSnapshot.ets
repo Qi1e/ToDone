@@ -1,5 +1,5 @@
 import { MatterSnapshot } from '../contracts/MatterPersistence';
-import { AppState, Matter } from '../model/Types';
+import { AppState, CardFormConfig, Matter } from '../model/Types';
 
 export class MatterDataError extends Error {
   code: string;
@@ -12,7 +12,7 @@ export class MatterDataError extends Error {
 
 export function emptyMatterState(): AppState {
   return { matters: [], clusters: [], eventRecords: [], counterEntries: [], checklistItems: [],
-    singleCardMatterId: '', summaryCardMatterIds: [], cardFormIds: [] };
+    singleCardMatterId: '', summaryCardMatterIds: [], cardFormIds: [], cardFormDimensions: [] };
 }
 
 export function normalizeMatterState(input: AppState): AppState {
@@ -22,7 +22,8 @@ export function normalizeMatterState(input: AppState): AppState {
     (input.counterEntries !== undefined && !Array.isArray(input.counterEntries)) ||
     (input.checklistItems !== undefined && !Array.isArray(input.checklistItems)) ||
     (input.summaryCardMatterIds !== undefined && !Array.isArray(input.summaryCardMatterIds)) ||
-    (input.cardFormIds !== undefined && !Array.isArray(input.cardFormIds))) {
+    (input.cardFormIds !== undefined && !Array.isArray(input.cardFormIds)) ||
+    (input.cardFormDimensions !== undefined && !Array.isArray(input.cardFormDimensions))) {
     throw new MatterDataError('MAT-DATA', '事项存档格式错误，原数据已保留');
   }
   input.matters.forEach((matter: Matter) => {
@@ -40,6 +41,18 @@ export function normalizeMatterState(input: AppState): AppState {
   input.summaryCardMatterIds = input.summaryCardMatterIds ?? input.matters
     .filter((matter: Matter) => !matter.archived).slice(0, 3).map((matter: Matter) => matter.id);
   input.cardFormIds = input.cardFormIds ?? [];
+  input.cardFormDimensions = input.cardFormDimensions ?? [];
+  input.cardFormDimensions.forEach((record: CardFormConfig) => {
+    if (!record || typeof record.formId !== 'string' || !record.formId ||
+      typeof record.dimension !== 'string' ||
+      (record.formName !== undefined && typeof record.formName !== 'string') ||
+      (record.singleMatterId !== undefined && typeof record.singleMatterId !== 'string') ||
+      (record.summaryMatterIds !== undefined &&
+        (!Array.isArray(record.summaryMatterIds) || record.summaryMatterIds.length > 3 ||
+          record.summaryMatterIds.some((id: string) => typeof id !== 'string' || !id)))) {
+      throw new MatterDataError('MAT-DATA', '卡片配置损坏，原数据已保留');
+    }
+  });
   return input;
 }
 

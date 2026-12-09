@@ -380,6 +380,7 @@ struct MatterDetail {
         .margin({ right: Space.sm, bottom: Space.sm })
         .onClick(() => {
           this.perform(async (): Promise<void> => {
+            await this.store.setCounterMode(this.matterId, 'fixed');
             await this.store.addCounterEntry(this.matterId, this.store.counterStep(this.matterId));
             this.refreshOnly();
             this.refreshCards('已增加计数');
@@ -397,6 +398,7 @@ struct MatterDetail {
         .margin({ right: Space.sm, bottom: Space.sm })
         .onClick(() => {
           this.perform(async (): Promise<void> => {
+            await this.store.setCounterMode(this.matterId, 'fixed');
             await this.store.addCounterEntry(this.matterId, 10);
             this.refreshOnly();
             this.refreshCards('已增加计数');
@@ -414,6 +416,7 @@ struct MatterDetail {
         .margin({ right: Space.sm, bottom: Space.sm })
         .onClick(() => {
           this.perform(async (): Promise<void> => {
+            await this.store.setCounterMode(this.matterId, 'daily_once');
             await this.store.markDailyOnce(this.matterId);
             this.refreshOnly();
             this.refreshCards('已记录今日一次');
@@ -449,6 +452,7 @@ struct MatterDetail {
           this.perform(async (): Promise<void> => {
             const parsed = Number(this.customCounterInput);
             if (!Number.isNaN(parsed)) {
+              await this.store.setCounterMode(this.matterId, 'variable');
               await this.store.addCounterEntry(this.matterId, parsed);
               this.customCounterInput = '';
               this.refreshOnly();

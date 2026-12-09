@@ -28,20 +28,21 @@ function resolveSummaryClusterDot(raw: string): Resource | undefined {
 struct SummaryCard {
   @LocalStorageProp('summaryTitle') title: string = '事项汇总';
   @LocalStorageProp('summaryPrimary') primary: string = '打开 App 查看';
-  @LocalStorageProp('row1Title') row1Title: string = '未设置';
-  @LocalStorageProp('row1Primary') row1Primary: string = '打开 App 管理';
-  @LocalStorageProp('row1Color') row1Color: string = '';
-  @LocalStorageProp('row2Title') row2Title: string = '未设置';
-  @LocalStorageProp('row2Primary') row2Primary: string = '打开 App 管理';
-  @LocalStorageProp('row2Color') row2Color: string = '';
-  @LocalStorageProp('row3Title') row3Title: string = '未设置';
-  @LocalStorageProp('row3Primary') row3Primary: string = '打开 App 管理';
-  @LocalStorageProp('row3Color') row3Color: string = '';
+  @LocalStorageProp('firstTitle') firstTitle: string = '未设置';
+  @LocalStorageProp('firstPrimary') firstPrimary: string = '打开 App 管理';
+  @LocalStorageProp('firstColor') firstColor: string = '';
+  @LocalStorageProp('secondTitle') secondTitle: string = '未设置';
+  @LocalStorageProp('secondPrimary') secondPrimary: string = '打开 App 管理';
+  @LocalStorageProp('secondColor') secondColor: string = '';
+  @LocalStorageProp('thirdTitle') thirdTitle: string = '未设置';
+  @LocalStorageProp('thirdPrimary') thirdPrimary: string = '打开 App 管理';
+  @LocalStorageProp('thirdColor') thirdColor: string = '';
+  @LocalStorageProp('formDimension') formDimension: string = '';
 
   private readonly ABILITY_NAME: string = 'EntryAbility';
 
   build() {
-    Column({ space: 6 }) {
+    Column({ space: this.isWide() ? 4 : 6 }) {
       Row() {
         Text(this.title.length > 0 ? this.title : '事项汇总')
           .fontSize(14)
@@ -58,67 +59,112 @@ struct SummaryCard {
       .alignItems(VerticalAlign.Center);
 
       Column({ space: 0 }) {
-        this.RowItem(this.row1Title, this.row1Primary, this.row1Color, true);
-        this.RowItem(this.row2Title, this.row2Primary, this.row2Color, false);
-        this.RowItem(this.row3Title, this.row3Primary, this.row3Color, false);
+        Row({ space: 8 }) {
+          if (resolveSummaryClusterDot(this.firstColor)) {
+            Column()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(resolveSummaryClusterDot(this.firstColor) ?? $r('app.color.paper_ink'));
+          }
+          Text(this.firstTitle.length > 0 ? this.firstTitle : '暂无事项')
+            .fontSize(13)
+            .fontWeight(600)
+            .fontColor($r('app.color.paper_ink'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          Text(this.firstPrimary.length > 0 ? this.firstPrimary : '打开应用')
+            .fontSize(12)
+            .fontWeight(400)
+            .fontColor($r('app.color.paper_ink_muted'))
+            .fontFeature('"tnum" 1')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          Text('›')
+            .fontSize(14)
+            .fontColor($r('app.color.paper_ink_muted'));
+        }
+        .width('100%')
+        .constraintSize({ minHeight: this.isWide() ? 32 : 28 })
+        .alignItems(VerticalAlign.Center);
+
+        Row({ space: 8 }) {
+          if (resolveSummaryClusterDot(this.secondColor)) {
+            Column()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(resolveSummaryClusterDot(this.secondColor) ?? $r('app.color.paper_ink'));
+          }
+          Text(this.secondTitle.length > 0 ? this.secondTitle : '暂无事项')
+            .fontSize(13)
+            .fontWeight(600)
+            .fontColor($r('app.color.paper_ink'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          Text(this.secondPrimary.length > 0 ? this.secondPrimary : '打开应用')
+            .fontSize(12)
+            .fontWeight(400)
+            .fontColor($r('app.color.paper_ink_muted'))
+            .fontFeature('"tnum" 1')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          Text('›')
+            .fontSize(14)
+            .fontColor($r('app.color.paper_ink_muted'));
+        }
+        .width('100%')
+        .constraintSize({ minHeight: this.isWide() ? 32 : 28 })
+        .alignItems(VerticalAlign.Center)
+        .border({ width: { top: 1 }, color: $r('app.color.paper_hairline') });
+
+        Row({ space: 8 }) {
+          if (resolveSummaryClusterDot(this.thirdColor)) {
+            Column()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(resolveSummaryClusterDot(this.thirdColor) ?? $r('app.color.paper_ink'));
+          }
+          Text(this.thirdTitle.length > 0 ? this.thirdTitle : '暂无事项')
+            .fontSize(13)
+            .fontWeight(600)
+            .fontColor($r('app.color.paper_ink'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          Text(this.thirdPrimary.length > 0 ? this.thirdPrimary : '打开应用')
+            .fontSize(12)
+            .fontWeight(400)
+            .fontColor($r('app.color.paper_ink_muted'))
+            .fontFeature('"tnum" 1')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          Text('›')
+            .fontSize(14)
+            .fontColor($r('app.color.paper_ink_muted'));
+        }
+        .width('100%')
+        .constraintSize({ minHeight: this.isWide() ? 32 : 28 })
+        .alignItems(VerticalAlign.Center)
+        .border({ width: { top: 1 }, color: $r('app.color.paper_hairline') });
       }
       .width('100%')
       .layoutWeight(1);
-
-      Button('打开 App')
-        .type(ButtonType.Normal)
-        .height(34)
-        .fontSize(13)
-        .fontWeight(600)
-        .fontColor($r('app.color.paper_ink'))
-        .backgroundColor($r('app.color.paper_wash'))
-        .borderRadius(4)
-        .width('100%')
-        .onClick(() => {
-          this.openApp();
-        });
     }
     .width('100%')
     .height('100%')
-    .padding(14)
+    .padding(this.isWide() ? 12 : 14)
     .backgroundColor($r('app.color.paper_card'))
     .onClick(() => {
       this.openApp();
     });
   }
 
-  @Builder
-  private RowItem(title: string, text: string, color: string, isFirst: boolean) {
-    Row({ space: 8 }) {
-      if (resolveSummaryClusterDot(color)) {
-        Column()
-          .width(8)
-          .height(8)
-          .borderRadius(4)
-          .backgroundColor(resolveSummaryClusterDot(color) ?? $r('app.color.paper_ink'));
-      }
-      Text(title.length > 0 ? title : '暂无事项')
-        .fontSize(13)
-        .fontWeight(600)
-        .fontColor($r('app.color.paper_ink'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1);
-      Text(text.length > 0 ? text : '打开应用')
-        .fontSize(12)
-        .fontWeight(400)
-        .fontColor($r('app.color.paper_ink_muted'))
-        .fontFeature('"tnum" 1')
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis });
-      Text('›')
-        .fontSize(14)
-        .fontColor($r('app.color.paper_ink_muted'));
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 28 })
-    .alignItems(VerticalAlign.Center)
-    .border({ width: { top: isFirst ? 0 : 1 }, color: $r('app.color.paper_hairline') });
+  private isWide(): boolean {
+    return this.formDimension === '4*4';
   }
 
   private openApp(): void {

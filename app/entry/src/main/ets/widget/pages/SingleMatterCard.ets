@@ -54,11 +54,12 @@ struct SingleMatterCard {
   @LocalStorageProp('quickActionType') quickActionType: string = 'open';
   @LocalStorageProp('matterId') matterId: string = '';
   @LocalStorageProp('clusterColor') clusterColor: string = '';
+  @LocalStorageProp('formDimension') formDimension: string = '';
 
   private readonly ABILITY_NAME: string = 'EntryAbility';
 
   build() {
-    Column({ space: 8 }) {
+    Column({ space: this.isCompact() ? 6 : 8 }) {
       Column({ space: 4 }) {
         Row({ space: 6 }) {
           if (resolveCardClusterDot(this.clusterColor)) {
@@ -80,7 +81,7 @@ struct SingleMatterCard {
         .alignItems(VerticalAlign.Center);
 
         Text(this.primary.length > 0 ? this.primary : '暂无事项')
-          .fontSize(20)
+          .fontSize(this.isCompact() ? 18 : 20)
           .fontWeight(600)
           .fontColor($r('app.color.paper_ink'))
           .fontFeature('"tnum" 1')
@@ -104,42 +105,71 @@ struct SingleMatterCard {
         this.openApp();
       });
 
-      Row({ space: 8 }) {
-        Button('打开')
+      if (this.isCompact()) {
+        Button(this.quickActionText())
           .type(ButtonType.Normal)
-          .height(36)
-          .fontSize(13)
-          .fontWeight(600)
-          .fontColor($r('app.color.paper_ink_soft'))
-          .backgroundColor(Color.Transparent)
-          .borderRadius(4)
-          .layoutWeight(1)
-          .onClick(() => {
-            this.openApp();
-          });
-
-        Button(this.pendingOperationId && this.pendingOperationId !== this.completedOperationId &&
-          this.pendingRequest === this.matterId + ':' + this.quickActionType ? '确认保存' : this.quickActionLabel)
-          .type(ButtonType.Normal)
-          .height(36)
+          .height(34)
           .fontSize(13)
           .fontWeight(600)
           .fontColor($r('app.color.paper_ink'))
           .backgroundColor($r('app.color.paper_wash'))
           .borderRadius(4)
-          .layoutWeight(1)
+          .width('100%')
           .enabled(this.matterId.length > 0 && this.formId.length > 0)
           .opacity(this.matterId.length > 0 && this.formId.length > 0 ? 1 : 0.4)
           .onClick(() => {
             this.performQuickAction();
           });
+      } else {
+        Row({ space: 8 }) {
+          Button('打开')
+            .type(ButtonType.Normal)
+            .height(36)
+            .fontSize(13)
+            .fontWeight(600)
+            .fontColor($r('app.color.paper_ink_soft'))
+            .backgroundColor(Color.Transparent)
+            .borderRadius(4)
+            .layoutWeight(1)
+            .onClick(() => {
+              this.openApp();
+            });
+
+          Button(this.quickActionText())
+            .type(ButtonType.Normal)
+            .height(36)
+            .fontSize(13)
+            .fontWeight(600)
+            .fontColor($r('app.color.paper_ink'))
+            .backgroundColor($r('app.color.paper_wash'))
+            .borderRadius(4)
+            .layoutWeight(1)
+            .enabled(this.matterId.length > 0 && this.formId.length > 0)
+            .opacity(this.matterId.length > 0 && this.formId.length > 0 ? 1 : 0.4)
+            .onClick(() => {
+              this.performQuickAction();
+            });
+        }
+        .width('100%');
       }
-      .width('100%');
     }
     .width('100%')
     .height('100%')
-    .padding(14)
+    .padding(this.isCompact() ? 12 : 14)
     .backgroundColor($r('app.color.paper_card'));
+  }
+
+  private isCompact(): boolean {
+    return this.formDimension === '2*2';
+  }
+
+  private quickActionText(): string {
+    if (this.saveError.length > 0 && this.pendingOperationId &&
+      this.pendingOperationId !== this.completedOperationId &&
+      this.pendingRequest === this.matterId + ':' + this.quickActionType) {
+      return '确认保存';
+    }
+    return this.quickActionLabel;
   }
 
   private recordOnce(): void {
@@ -172,9 +202,28 @@ struct SingleMatterCard {
     postCardAction(this, action);
   }
 
+  private dailyOnce(): void {
+    if (this.matterId.length === 0) {
+      return;
+    }
+    const params: MessageParams = {
+      message: `daily_once:${this.matterId}`,
+      operationId: this.operationId()
+    };
+    const action: MessageAction = {
+      action: 'message',
+      params
+    };
+    postCardAction(this, action);
+  }
+
   private performQuickAction(): void {
     if (this.quickActionType === 'record') {
       this.recordOnce();
+      return;
+    }
+    if (this.quickActionType === 'daily_once') {
+      this.dailyOnce();
       return;
     }
     if (this.quickActionType.startsWith('counter:')) {

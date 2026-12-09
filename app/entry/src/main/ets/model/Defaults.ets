@@ -248,7 +248,8 @@ export function createSeedState(): AppState {
     checklistItems,
     singleCardMatterId: fitness.id,
     summaryCardMatterIds: [fitness.id, exam.id, bookList.id],
-    cardFormIds: []
+    cardFormIds: [],
+    cardFormDimensions: []
   };
   appendDeckExamples(state);
   return state;

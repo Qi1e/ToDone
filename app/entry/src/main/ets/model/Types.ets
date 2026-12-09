@@ -98,6 +98,14 @@ export interface ChecklistItem {
   updatedAt: number;
 }
 
+export interface CardFormConfig {
+  formId: string;
+  dimension: string;
+  formName?: string;
+  singleMatterId?: string;
+  summaryMatterIds?: string[];
+}
+
 export interface AppState {
   matters: Matter[];
   clusters: Cluster[];
@@ -107,6 +115,7 @@ export interface AppState {
   singleCardMatterId: string;
   summaryCardMatterIds: string[];
   cardFormIds: string[];
+  cardFormDimensions?: CardFormConfig[];
 }
 
 export interface CreateMatterIntent {
