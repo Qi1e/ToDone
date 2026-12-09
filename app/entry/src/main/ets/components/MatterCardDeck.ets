@@ -69,6 +69,7 @@ export struct MatterCardDeck {
   @State private organizing: boolean = false;
   @State private orgSourceMatter?: Matter = undefined;
   @State private orgFrame?: OrganizerSnapshotFrame = undefined;
+  @State private orgCardIds: string[] = [];
 
   private heights: Map<string, number> = new Map<string, number>();
   private deckWidth: number = 390;
@@ -303,7 +304,8 @@ export struct MatterCardDeck {
 
   private isCardSwipeable(index: number): boolean {
     if (MatterServices.isPreview()) return false;
-    return index === this.at.index || index === this.at.index + 1;
+    if (index < this.at.index) return false;
+    return this.layout.paintHeight(index, this.at) >= Math.min(56, this.layout.faceHeight(index) * 0.75);
   }
 
   private canOrganizeCards(): boolean {
@@ -357,7 +359,7 @@ export struct MatterCardDeck {
     const items: OrganizerItem[] = this.cards.map((matter: Matter): OrganizerItem => {
       return { id: matter.id, clusterId: matter.clusterId };
     });
-    this.orgFrame = this.organizer.begin(
+    const initialFrame = this.organizer.begin(
       items,
       source.id,
       this.deckWidth,
@@ -366,6 +368,8 @@ export struct MatterCardDeck {
       pointerY,
       Date.now()
     );
+    this.orgCardIds = initialFrame.cards.map((cardFrame: OrganizerCardFrame) => cardFrame.id);
+    this.orgFrame = initialFrame;
 
     this.stopOrganizerTick();
     this.orgTickTimer = setInterval(() => {
@@ -386,6 +390,7 @@ export struct MatterCardDeck {
     this.organizing = false;
     this.orgSourceMatter = undefined;
     this.orgFrame = undefined;
+    this.orgCardIds = [];
     this.onOrganizeChange(false);
 
     if (cancelled || !source || intent.kind === 'cancel') {
@@ -708,6 +713,87 @@ export struct MatterCardDeck {
     };
   }
 
+  private orgCardFrameAt(index: number): OrganizerCardFrame | undefined {
+    const cards = this.orgFrame?.cards;
+    if (!cards || index < 0 || index >= cards.length) {
+      return undefined;
+    }
+    return cards[index];
+  }
+
+  private orgCardBorderAt(index: number, matter: Matter): BorderOptions {
+    const frame = this.orgCardFrameAt(index);
+    if (!frame) {
+      return { width: 1, color: Colors.hairline, radius: Radius.card };
+    }
+    return this.orgCardBorder(frame, matter);
+  }
+
+  private orgCardScale(index: number): ScaleOptions {
+    const frame = this.orgCardFrameAt(index);
+    if (!frame) {
+      return { x: 1, y: 1 };
+    }
+    const introScale = 1 - 0.14 * (1 - frame.introProgress);
+    return {
+      x: frame.scaleX * introScale,
+      y: introScale
+    };
+  }
+
+  private orgCardTranslate(index: number): TranslateOptions {
+    const frame = this.orgCardFrameAt(index);
+    if (!frame) {
+      return { x: 0, y: 0 };
+    }
+    const factor = (1 - frame.introProgress) * 0.7;
+    return {
+      x: factor * (frame.introAnchorX - (ORGANIZER_LEFT_MARGIN + frame.offsetX + frame.width / 2)),
+      y: factor * (frame.introAnchorY - (frame.top + ORGANIZER_CARD_HEIGHT / 2))
+    };
+  }
+
+  private orgCardPosition(index: number): Position {
+    const frame = this.orgCardFrameAt(index);
+    if (!frame) {
+      return { x: ORGANIZER_LEFT_MARGIN, y: 0 };
+    }
+    return { x: ORGANIZER_LEFT_MARGIN + frame.offsetX, y: frame.top };
+  }
+
+  private orgDragBorder(source: Matter): BorderOptions {
+    const isSlipped = this.orgFrame?.drag.isSlipped ?? false;
+    const edgeColor = isSlipped ? Colors.line : Colors.ink;
+    if (source.clusterId) {
+      return {
+        width: { left: 3, top: 1, right: 1, bottom: 1 },
+        color: {
+          left: resolveClusterColor(this.store.clusterColor(source.clusterId)) ?? Colors.ink,
+          top: edgeColor,
+          right: edgeColor,
+          bottom: edgeColor
+        },
+        radius: Radius.card
+      };
+    }
+    return {
+      width: 1,
+      color: edgeColor,
+      radius: Radius.card
+    };
+  }
+
+  private orgHoverBarColor(): ResourceColor {
+    const frame = this.orgFrame;
+    if (frame?.drag.isCluster) {
+      const target = this.matterById.get(frame.intent.targetId);
+      if (target) {
+        return resolveClusterColor(this.previewClusterColorRaw(target)) ?? Colors.ink;
+      }
+    }
+    return Colors.ink;
+  }
+
   private zoneModeLabel(): string {
     const zone = this.orgFrame?.zone;
     if (zone === 'global') return '全局层叠寻位';
@@ -791,7 +877,7 @@ export struct MatterCardDeck {
 
             // 二维缩放与物理夹层插纸整理层（共享同一 Stack 严格按 zIndex 穿插遮挡）
             if (this.organizing && this.orgFrame) {
-              this.OrganizerLayer(this.orgFrame)
+              this.OrganizerLayer()
             }
           }
         }
@@ -951,14 +1037,6 @@ export struct MatterCardDeck {
     .constraintSize({ minHeight: this.layout.faceHeight(index) })
     .borderRadius(Radius.card)
     .clip(true)
-    .scale({ x: this.layout.widthScaleAt(this.layout.depthAt(index, this.at)), y: 1 })
-    .rotate({
-      x: 1,
-      y: 0,
-      z: 0,
-      centerY: '0%',
-      angle: -this.layout.tiltAt(this.layout.depthAt(index, this.at))
-    })
     .opacity(this.layout.opacityAt(this.layout.depthAt(index, this.at)))
     .hitTestBehavior(this.layout.opacityAt(this.layout.depthAt(index, this.at)) > 0 ? HitTestMode.Default : HitTestMode.None)
     .accessibilityLevel(this.layout.opacityAt(this.layout.depthAt(index, this.at)) > 0 ? 'auto' : 'no-hide-descendants')
@@ -998,14 +1076,14 @@ export struct MatterCardDeck {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: Space.lg, right: Space.lg, top: Space.lg, bottom: Space.md })
+    .padding({ left: Space.lg, right: Space.lg, top: Space.md, bottom: Space.md })
     .accessibilityGroup(true)
     .accessibilityText('打开' + matter.title)
     .onSizeChange((_old: SizeOptions, size: SizeOptions) => this.measureCard(matter.id, Number(size.height)))
   }
 
   @Builder
-  private OrganizerLayer(frame: OrganizerSnapshotFrame) {
+  private OrganizerLayer() {
     Stack({ alignContent: Alignment.TopStart }) {
       // 右侧全局滑轨轻引导（无边框噪点，靠近卡堆时淡出）
       Column() {
@@ -1025,28 +1103,28 @@ export struct MatterCardDeck {
       .alignItems(HorizontalAlign.End)
       .border({ width: { left: 1 }, color: Colors.hairline, style: BorderStyle.Dashed })
       .position({ x: this.deckWidth - 96, y: 0 })
-      .opacity(Math.max(0.08, Math.min(1, 1.15 - frame.zoom * 1.15)))
+      .opacity(Math.max(0.08, Math.min(1, 1.15 - (this.orgFrame?.zoom ?? 1) * 1.15)))
       .hitTestBehavior(HitTestMode.None)
 
       // 左侧可缩放卡片（zIndex = 10, 20, 30... 与被拖纸卡共享同一 Stack 穿插遮挡）
-      ForEach(frame.cards, (cardFrame: OrganizerCardFrame) => {
-        if (cardFrame.visible && this.matterById.get(cardFrame.id)) {
-          this.OrganizerCardView(cardFrame, this.matterById.get(cardFrame.id) as Matter)
+      ForEach(this.orgCardIds, (id: string, index: number) => {
+        if ((this.orgCardFrameAt(index)?.visible ?? false) && this.matterById.get(id)) {
+          this.OrganizerCardView(index, this.matterById.get(id) as Matter)
         }
-      }, (cardFrame: OrganizerCardFrame) => cardFrame.id + ':' + Math.round(cardFrame.introProgress * 20))
+      }, (id: string) => id)
 
       // 被拖纸卡：插缝时 zIndex = insertIndex * 10 + 5 钻入前卡背面；贴面成簇或右侧寻位时 zIndex = 999 浮回最顶层
       if (this.orgSourceMatter) {
-        this.OrganizerDraggedView(frame, this.orgSourceMatter)
+        this.OrganizerDraggedView(this.orgSourceMatter)
       }
 
       // 右侧全局寻位毛细虚线（推入插纸或贴面成簇时自动隐去）
-      if (frame.tether.visible) {
+      if (this.orgFrame?.tether.visible ?? false) {
         Line()
           .width('100%')
           .height('100%')
-          .startPoint([frame.tether.x1, frame.tether.y1])
-          .endPoint([frame.tether.x2, frame.tether.y2])
+          .startPoint([this.orgFrame?.tether.x1 ?? 0, this.orgFrame?.tether.y1 ?? 0])
+          .endPoint([this.orgFrame?.tether.x2 ?? 0, this.orgFrame?.tether.y2 ?? 0])
           .stroke(Colors.dash)
           .strokeWidth(1.2)
           .strokeDashArray([3, 3])
@@ -1061,14 +1139,14 @@ export struct MatterCardDeck {
   }
 
   @Builder
-  private OrganizerCardView(cardFrame: OrganizerCardFrame, matter: Matter) {
+  private OrganizerCardView(index: number, matter: Matter) {
     Stack({ alignContent: Alignment.TopStart }) {
       // 轻度景深墨色压暗
       Row()
         .width('100%')
         .height('100%')
         .backgroundColor(Colors.ink)
-        .opacity(cardFrame.shadeOpacity)
+        .opacity(this.orgCardFrameAt(index)?.shadeOpacity ?? 0)
         .hitTestBehavior(HitTestMode.None)
 
       Column({ space: 4 }) {
@@ -1103,56 +1181,48 @@ export struct MatterCardDeck {
             .fontColor(Colors.inkSoft)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .opacity(cardFrame.detailOpacity)
+            .opacity(this.orgCardFrameAt(index)?.detailOpacity ?? 1)
         }
 
-        Text(cardFrame.isClusterTarget ? '松手加入关联' : this.store.cardCompactSummary(matter))
+        Text((this.orgCardFrameAt(index)?.isClusterTarget ?? false) ? '松手加入关联' : this.store.cardCompactSummary(matter))
           .width('100%')
           .fontSize(TypeSize.meta)
-          .fontWeight(cardFrame.isClusterTarget ? TypeWeight.semibold : TypeWeight.regular)
-          .fontColor(cardFrame.isClusterTarget ? Colors.ink : Colors.inkMuted)
+          .fontWeight((this.orgCardFrameAt(index)?.isClusterTarget ?? false) ? TypeWeight.semibold : TypeWeight.regular)
+          .fontColor((this.orgCardFrameAt(index)?.isClusterTarget ?? false) ? Colors.ink : Colors.inkMuted)
           .fontFeature(TABULAR_NUMS)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .opacity(cardFrame.isClusterTarget ? 1 : cardFrame.detailOpacity)
+          .opacity((this.orgCardFrameAt(index)?.isClusterTarget ?? false) ? 1 : (this.orgCardFrameAt(index)?.detailOpacity ?? 1))
       }
       .width('100%')
       .height('100%')
       .padding({ left: Space.md + 2, right: Space.md, top: Space.sm, bottom: Space.sm })
       .alignItems(HorizontalAlign.Start)
     }
-    .width(cardFrame.width)
+    .width(this.orgCardFrameAt(index)?.width ?? 220)
     .height(ORGANIZER_CARD_HEIGHT)
-    .backgroundColor(cardFrame.isClusterTarget
+    .backgroundColor((this.orgCardFrameAt(index)?.isClusterTarget ?? false)
       ? resolveClusterTint(this.previewClusterColorRaw(matter))
       : Colors.card)
     .borderRadius(Radius.card)
     .clip(true)
-    .border(this.orgCardBorder(cardFrame, matter))
-    .scale({
-      x: cardFrame.scaleX * (1 - 0.14 * (1 - cardFrame.introProgress)),
-      y: 1 - 0.14 * (1 - cardFrame.introProgress)
-    })
-    .rotate({ x: 1, y: 0, z: 0, centerY: '0%', angle: -cardFrame.tiltDeg })
-    .translate({
-      x: (1 - cardFrame.introProgress) * 0.7 *
-        (cardFrame.introAnchorX - (ORGANIZER_LEFT_MARGIN + cardFrame.offsetX + cardFrame.width / 2)),
-      y: (1 - cardFrame.introProgress) * 0.7 *
-        (cardFrame.introAnchorY - (cardFrame.top + ORGANIZER_CARD_HEIGHT / 2))
-    })
-    .position({ x: ORGANIZER_LEFT_MARGIN + cardFrame.offsetX, y: cardFrame.top })
-    .zIndex(cardFrame.zIndex)
+    .border(this.orgCardBorderAt(index, matter))
+    .scale(this.orgCardScale(index))
+    .rotate({ x: 1, y: 0, z: 0, centerY: '0%', angle: -(this.orgCardFrameAt(index)?.tiltDeg ?? 0) })
+    .translate(this.orgCardTranslate(index))
+    .position(this.orgCardPosition(index))
+    .zIndex(this.orgCardFrameAt(index)?.zIndex ?? ((index + 1) * 10))
     .hitTestBehavior(HitTestMode.None)
   }
 
   @Builder
-  private OrganizerDraggedView(frame: OrganizerSnapshotFrame, source: Matter) {
+  private OrganizerDraggedView(source: Matter) {
     Stack({ alignContent: Alignment.TopStart }) {
       // 墨纸 L1 硬边错位投影（仅外浮/贴面态显示，钻进夹层后取消投影贴合夹层纸感）
-      if (!frame.drag.isSlipped) {
+      if (!(this.orgFrame?.drag.isSlipped ?? false)) {
         Row()
-          .width(frame.drag.width)
-          .height(frame.drag.height)
+          .width(this.orgFrame?.drag.width ?? 128)
+          .height(this.orgFrame?.drag.height ?? 70)
           .borderRadius(Radius.card)
           .backgroundColor(Colors.dragShadow)
           .translate({ x: 4, y: 4 })
@@ -1171,10 +1241,10 @@ export struct MatterCardDeck {
             Text(this.dragBadgeLabel())
               .fontSize(10)
               .fontWeight(TypeWeight.semibold)
-              .fontColor(frame.drag.isSlipped ? Colors.bg : Colors.inkSoft)
+              .fontColor((this.orgFrame?.drag.isSlipped ?? false) ? Colors.bg : Colors.inkSoft)
               .fontFeature(TABULAR_NUMS)
               .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-              .backgroundColor(frame.drag.isSlipped ? Colors.ink : Colors.wash)
+              .backgroundColor((this.orgFrame?.drag.isSlipped ?? false) ? Colors.ink : Colors.wash)
               .borderRadius(Radius.chip)
           }
           .width('100%')
@@ -1183,8 +1253,8 @@ export struct MatterCardDeck {
           Text(this.dragStatusLabel())
             .width('100%')
             .fontSize(11)
-            .fontWeight(frame.drag.isCluster ? TypeWeight.semibold : TypeWeight.regular)
-            .fontColor(frame.drag.isCluster ? Colors.ink : Colors.inkMuted)
+            .fontWeight((this.orgFrame?.drag.isCluster ?? false) ? TypeWeight.semibold : TypeWeight.regular)
+            .fontColor((this.orgFrame?.drag.isCluster ?? false) ? Colors.ink : Colors.inkMuted)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
@@ -1193,42 +1263,25 @@ export struct MatterCardDeck {
         .padding({ left: Space.md + 2, right: Space.md, top: Space.sm, bottom: Space.sm })
         .alignItems(HorizontalAlign.Start)
 
-        if (frame.intent.hoverProgress > 0) {
+        if ((this.orgFrame?.intent.hoverProgress ?? 0) > 0) {
           Row()
-            .width(`${Math.round(frame.intent.hoverProgress * 100)}%`)
+            .width(`${Math.round((this.orgFrame?.intent.hoverProgress ?? 0) * 100)}%`)
             .height(2)
-            .backgroundColor(frame.drag.isCluster && this.matterById.get(frame.intent.targetId)
-              ? (resolveClusterColor(this.previewClusterColorRaw(this.matterById.get(frame.intent.targetId) as Matter)) ?? Colors.ink)
-              : Colors.ink)
+            .backgroundColor(this.orgHoverBarColor())
         }
       }
-      .width(frame.drag.width)
-      .height(frame.drag.height)
+      .width(this.orgFrame?.drag.width ?? 128)
+      .height(this.orgFrame?.drag.height ?? 70)
       .backgroundColor(Colors.card)
       .borderRadius(Radius.card)
       .clip(true)
-      .border(source.clusterId
-        ? {
-            width: { left: 3, top: 1, right: 1, bottom: 1 },
-            color: {
-              left: resolveClusterColor(this.store.clusterColor(source.clusterId)) ?? Colors.ink,
-              top: frame.drag.isSlipped ? Colors.line : Colors.ink,
-              right: frame.drag.isSlipped ? Colors.line : Colors.ink,
-              bottom: frame.drag.isSlipped ? Colors.line : Colors.ink
-            },
-            radius: Radius.card
-          }
-        : {
-            width: 1,
-            color: frame.drag.isSlipped ? Colors.line : Colors.ink,
-            radius: Radius.card
-          })
+      .border(this.orgDragBorder(source))
     }
-    .width(frame.drag.width)
-    .height(frame.drag.height)
-    .rotate({ x: 1, y: 0, z: 0, centerY: '0%', angle: -frame.drag.tiltDeg })
-    .position({ x: frame.drag.x, y: frame.drag.y })
-    .zIndex(frame.drag.zIndex)
+    .width(this.orgFrame?.drag.width ?? 128)
+    .height(this.orgFrame?.drag.height ?? 70)
+    .rotate({ x: 1, y: 0, z: 0, centerY: '0%', angle: -(this.orgFrame?.drag.tiltDeg ?? 0) })
+    .position({ x: this.orgFrame?.drag.x ?? 0, y: this.orgFrame?.drag.y ?? 0 })
+    .zIndex(this.orgFrame?.drag.zIndex ?? 999)
     .hitTestBehavior(HitTestMode.None)
   }
 

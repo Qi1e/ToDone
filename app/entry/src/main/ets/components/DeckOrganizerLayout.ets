@@ -604,15 +604,9 @@ export class DeckOrganizerController {
       dragTiltDeg = lerp(0, ORGANIZER_LOCAL_TILT_DEG, this.introProgress);
     } else if (isSlipped && count > 0) {
       dragZIndex = insertIndex * 10 + 5;
-      const pushDepth = smoothstep((this.xLocal + 28 - this.fingerX) / Math.max(1, this.xLocal * 0.72));
-      targetDragWidth = lerp(188, colWidth - 16, pushDepth);
-      targetDragX = lerp(ORGANIZER_LEFT_MARGIN + colWidth - targetDragWidth + 52, ORGANIZER_LEFT_MARGIN + 22, pushDepth);
-      if (insertIndex < count) {
-        targetDragY = nextHitFrames[insertIndex].top - 35;
-      } else {
-        targetDragY = nextHitFrames[count - 1].top + 42;
-      }
-      targetDragY = clamp(targetDragY, 4, this.height - ORGANIZER_DRAG_HEIGHT - 6);
+      targetDragWidth = 128;
+      targetDragX = clamp(this.fingerX + 42, ORGANIZER_LEFT_MARGIN, this.width - targetDragWidth - 10);
+      targetDragY = clamp(this.fingerY - 54, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
       dragTiltDeg = ORGANIZER_LOCAL_TILT_DEG;
     } else if (this.currentIntent.kind === 'cluster') {
       dragZIndex = 999;
