@@ -784,7 +784,10 @@ export struct MatterCardDeck {
             .width('100%')
             .height('100%')
             .translate({ y: -this.at.endLift })
-            .visibility(this.organizing ? Visibility.Hidden : Visibility.Visible)
+            .opacity(this.organizing ? 1 - (this.orgFrame?.introProgress ?? 0) : 1)
+            .visibility(this.organizing && (this.orgFrame?.introProgress ?? 0) >= 0.99
+              ? Visibility.Hidden : Visibility.Visible)
+            .hitTestBehavior(this.organizing ? HitTestMode.None : HitTestMode.Default)
 
             // 二维缩放与物理夹层插纸整理层（共享同一 Stack 严格按 zIndex 穿插遮挡）
             if (this.organizing && this.orgFrame) {
@@ -1051,8 +1054,8 @@ export struct MatterCardDeck {
           .hitTestBehavior(HitTestMode.None)
       }
     }
-    .width('100%')
-    .height('100%')
+    .width(this.deckWidth > 0 ? this.deckWidth : '100%')
+    .height(this.deckHeight > 0 ? this.deckHeight : '100%')
     .backgroundColor(Colors.bg)
     .clip(true)
   }

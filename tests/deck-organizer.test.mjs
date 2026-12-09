@@ -136,6 +136,23 @@ test('CardStackLayout 区分同簇紧贴间距与跨簇间距，并提供合法�
   assert.ok(layout.focusOffset(3) <= layout.limit);
 });
 
+test('拖动起始渐入：卡片在长按位置收拢并把拖卡移到右侧，未左推不进入插缝', () => {
+  const items = Array.from({ length: 5 }, (_, i) => ({ id: `m${i}` }));
+  const ctrl = new DeckOrganizerController();
+  let frame = ctrl.begin(items, 'm0', 390, 640, 160, 180, 2000);
+  assert.equal(frame.introProgress, 0);
+  assert.equal(frame.drag.isSlipped, false);
+  const startX = frame.drag.x;
+
+  frame = ctrl.tick(2260, 0.5);
+  assert.equal(frame.introProgress, 1);
+  assert.ok(frame.drag.x > startX, '渐入结束后拖卡应移到长按位置右侧');
+  assert.equal(frame.drag.isSlipped, false, '未左推时不应吸进夹缝');
+
+  frame = ctrl.move(140, 180, 2300, 0.5);
+  assert.equal(frame.drag.isSlipped, true, '向左推过阈值后才进入夹层插纸');
+});
+
 test('DeckOrganizerController：右拉全局总览、左推锚点防漂移、物理夹层 zIndex 穿插、悬停贴面成簇', () => {
   const items = Array.from({ length: 16 }, (_, i) => ({
     id: `m${i}`,
@@ -155,6 +172,7 @@ test('DeckOrganizerController：右拉全局总览、左推锚点防漂移、物
   assert.equal(frame.zone, 'global');
   assert.ok(frame.zoom < 0.15);
   assert.equal(frame.intent.kind, 'cancel');
+  for (let t = 0; t < 8; t++) frame = ctrl.tick(1280 + t * 16, 0.35);
   assert.equal(frame.tether.visible, true);
   const aimedAnchor = frame.anchorIndex;
   assert.ok(aimedAnchor > 6, '在右侧下移后应瞄准中后段卡片');

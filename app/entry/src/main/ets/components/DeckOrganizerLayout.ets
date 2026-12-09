@@ -1,6 +1,7 @@
 // 二维正交缩放（卡堆在左）与物理夹层插纸纯布局计算引擎，无 SDK 依赖。
 
 export const ORGANIZER_HOLD_MS: number = 260;
+export const ORGANIZER_INTRO_MS: number = 260;
 export const ORGANIZER_DWELL_MS: number = 260;
 export const ORGANIZER_LOCAL_TILT_DEG: number = 14;
 export const ORGANIZER_GLOBAL_TILT_DEG: number = 24;
@@ -78,6 +79,7 @@ export interface OrganizerSnapshotFrame {
   drag: OrganizerDragFrame;
   tether: OrganizerTether;
   intent: OrganizerIntent;
+  introProgress: number;
 }
 
 interface HitFrame {
@@ -112,6 +114,11 @@ export class DeckOrganizerController {
   private fingerY: number = 0;
   private prevX: number = 0;
   private prevY: number = 0;
+  private startFingerX: number = 0;
+  private startFingerY: number = 0;
+  private introStartMs: number = 0;
+  private introActive: boolean = false;
+  private introProgress: number = 1;
   private targetZoom: number = 1;
   private zoom: number = 1;
   private focusIndex: number = 0;
@@ -160,6 +167,11 @@ export class DeckOrganizerController {
     this.fingerY = clamp(pointerY, 0, this.height);
     this.prevX = this.fingerX;
     this.prevY = this.fingerY;
+    this.startFingerX = this.fingerX;
+    this.startFingerY = this.fingerY;
+    this.introStartMs = nowMs;
+    this.introActive = true;
+    this.introProgress = 0;
 
     this.dragX = clamp(this.fingerX - 70, ORGANIZER_LEFT_MARGIN, this.width - 160);
     this.dragY = clamp(this.fingerY - 40, 10, this.height - ORGANIZER_DRAG_HEIGHT - 12);
@@ -182,7 +194,7 @@ export class DeckOrganizerController {
       insertIndex: initialInsert,
       targetIndex: -1,
       targetId: '',
-      slipped: true,
+      slipped: false,
       inheritClusterId: this.detectInheritedCluster(initialInsert),
       hoverProgress: 0
     };
@@ -264,6 +276,30 @@ export class DeckOrganizerController {
 
   private updateIntent(nowMs: number): void {
     const count = this.remaining.length;
+    if (this.introActive) {
+      this.hoverTargetId = '';
+      this.clusterLockedId = '';
+      if (this.targetZoom < 0.16) {
+        this.currentIntent = {
+          kind: 'cancel',
+          insertIndex: -1,
+          targetIndex: -1,
+          targetId: '',
+          slipped: false,
+          hoverProgress: 0
+        };
+      } else {
+        this.currentIntent = {
+          kind: 'reorder',
+          insertIndex: clamp(Math.round(this.focusIndex), 0, count),
+          targetIndex: -1,
+          targetId: '',
+          slipped: false,
+          hoverProgress: 0
+        };
+      }
+      return;
+    }
     if (count === 0) {
       this.currentIntent = {
         kind: 'reorder',
@@ -395,6 +431,13 @@ export class DeckOrganizerController {
     if (Math.abs(this.targetZoom - this.zoom) < 0.002) {
       this.zoom = this.targetZoom;
     }
+    if (this.introActive) {
+      const raw = clamp((nowMs - this.introStartMs) / ORGANIZER_INTRO_MS, 0, 1);
+      this.introProgress = smoothstep(raw);
+      if (raw >= 1) this.introActive = false;
+    } else {
+      this.introProgress = 1;
+    }
 
     this.updateIntent(nowMs);
 
@@ -469,7 +512,9 @@ export class DeckOrganizerController {
     }
     const offsetY = lerp(offsetGlobal, offsetLocal, z);
 
-    const isSlipped = this.currentIntent.kind === 'reorder' && this.currentIntent.slipped && z >= 0.62;
+    const pushedLeft = this.fingerX <= this.startFingerX - 10;
+    const isSlipped = this.currentIntent.kind === 'reorder' && this.currentIntent.slipped &&
+      z >= 0.62 && !this.introActive && pushedLeft;
     const insertIndex = this.currentIntent.kind === 'reorder' ? this.currentIntent.insertIndex : -1;
     const pocketFrontIndex = isSlipped && insertIndex >= 0 && insertIndex < count ? insertIndex : -1;
     const focusRound = count > 0 ? clamp(Math.round(this.focusIndex), 0, count - 1) : 0;
@@ -539,7 +584,15 @@ export class DeckOrganizerController {
     let dragZIndex = 999;
     let dragTiltDeg = ORGANIZER_LOCAL_TILT_DEG;
 
-    if (isSlipped && count > 0) {
+    if (this.introActive) {
+      const heldX = clamp(this.startFingerX + 42, ORGANIZER_LEFT_MARGIN, this.width - 138);
+      const heldY = clamp(this.startFingerY - 54, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
+      const startY = clamp(this.startFingerY - 40, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
+      targetDragX = lerp(this.startFingerX - 70, heldX, this.introProgress);
+      targetDragY = lerp(startY, heldY, this.introProgress);
+      targetDragWidth = lerp(152, 128, this.introProgress);
+      dragTiltDeg = lerp(0, ORGANIZER_LOCAL_TILT_DEG, this.introProgress);
+    } else if (isSlipped && count > 0) {
       dragZIndex = insertIndex * 10 + 5;
       const pushDepth = smoothstep((this.xLocal + 28 - this.fingerX) / Math.max(1, this.xLocal * 0.72));
       targetDragWidth = lerp(188, colWidth - 16, pushDepth);
@@ -567,8 +620,8 @@ export class DeckOrganizerController {
     } else {
       dragZIndex = 999;
       targetDragWidth = 128;
-      targetDragX = clamp(this.fingerX - targetDragWidth * 0.42, ORGANIZER_LEFT_MARGIN, this.width - targetDragWidth - 10);
-      targetDragY = clamp(this.fingerY - ORGANIZER_DRAG_HEIGHT * 0.75, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
+      targetDragX = clamp(this.fingerX + 42, ORGANIZER_LEFT_MARGIN, this.width - targetDragWidth - 10);
+      targetDragY = clamp(this.fingerY - 54, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
       dragTiltDeg = lerp(ORGANIZER_LOCAL_TILT_DEG * 0.4, ORGANIZER_LOCAL_TILT_DEG, z);
     }
 
@@ -611,7 +664,8 @@ export class DeckOrganizerController {
         x2: this.dragX,
         y2: this.dragY + ORGANIZER_DRAG_HEIGHT * 0.45
       },
-      intent: this.currentIntent
+      intent: this.currentIntent,
+      introProgress: this.introProgress
     };
   }
 }
