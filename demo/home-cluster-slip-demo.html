@@ -1,0 +1,1986 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>ToDone · 物理夹层插纸 Demo（轻度上宽下窄 · 无占位符）</title>
+  <style>
+    :root {
+      --paper-bg: #FAF6EE;
+      --paper-card: #FEFCF7;
+      --paper-ink: #23211C;
+      --paper-ink-soft: #57544B;
+      --paper-ink-muted: #68635A;
+      --paper-hairline: rgba(35, 33, 28, 0.14);
+      --paper-line: #68635A;
+      --paper-track: rgba(35, 33, 28, 0.06);
+      --paper-wash: rgba(35, 33, 28, 0.07);
+      --paper-dash: rgba(35, 33, 28, 0.42);
+      --paper-drag-shadow: rgba(35, 33, 28, 0.14);
+      --accent-red: #C73E1D;
+      --accent-on: #FEFCF7;
+
+      --cluster-pine: #2E6E62;
+      --cluster-pine-tint: rgba(46, 110, 98, 0.10);
+      --cluster-wisteria: #6A5C8C;
+      --cluster-wisteria-tint: rgba(106, 92, 140, 0.10);
+      --cluster-kerria: #B9822C;
+      --cluster-kerria-tint: rgba(185, 130, 44, 0.11);
+      --cluster-indigo: #3B5F86;
+      --cluster-indigo-tint: rgba(59, 95, 134, 0.10);
+      --cluster-ink: #23211C;
+      --cluster-ink-tint: rgba(35, 33, 28, 0.09);
+
+      --r-card: 4px;
+      --desk-bg: #ECE6DA;
+      --panel-bg: #F5F0E6;
+      --sheet-mask: rgba(25, 23, 20, 0.36);
+    }
+
+    html[data-theme="dark"] {
+      --paper-bg: #191714;
+      --paper-card: #201D19;
+      --paper-ink: #EFE9DC;
+      --paper-ink-soft: #C0B8A9;
+      --paper-ink-muted: #A79F91;
+      --paper-hairline: rgba(239, 233, 220, 0.17);
+      --paper-line: #A79F91;
+      --paper-track: rgba(239, 233, 220, 0.10);
+      --paper-wash: rgba(239, 233, 220, 0.10);
+      --paper-dash: rgba(239, 233, 220, 0.44);
+      --paper-drag-shadow: rgba(0, 0, 0, 0.50);
+      --accent-red: #E8755A;
+      --accent-on: #191714;
+
+      --cluster-pine: #8BBFAF;
+      --cluster-pine-tint: rgba(139, 191, 175, 0.14);
+      --cluster-wisteria: #B3A2D4;
+      --cluster-wisteria-tint: rgba(179, 162, 212, 0.14);
+      --cluster-kerria: #DDB26A;
+      --cluster-kerria-tint: rgba(221, 178, 106, 0.14);
+      --cluster-indigo: #93AFCF;
+      --cluster-indigo-tint: rgba(147, 175, 207, 0.14);
+      --cluster-ink: #EFE9DC;
+      --cluster-ink-tint: rgba(239, 233, 220, 0.12);
+
+      --desk-bg: #11100E;
+      --panel-bg: #1D1A16;
+      --sheet-mask: rgba(0, 0, 0, 0.56);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: var(--desk-bg);
+      color: var(--paper-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .mono {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .workspace {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 28px;
+      padding: 20px 24px 32px;
+      min-height: 100vh;
+    }
+
+    /* 手机视口 */
+    .phone-frame {
+      position: relative;
+      width: 390px;
+      height: 844px;
+      background: var(--paper-bg);
+      border: 1px solid var(--paper-hairline);
+      border-radius: 12px;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      touch-action: none;
+    }
+
+    .mobile-sheet-backdrop { display: none; }
+
+    @media (max-width: 820px) {
+      .workspace { display: block; padding: 0; min-height: 100dvh; }
+      .phone-frame { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+      .lab-panel {
+        position: fixed !important;
+        left: 0; right: 0; bottom: 0;
+        width: 100vw !important;
+        max-height: 80dvh;
+        overflow-y: auto;
+        border-radius: 10px 10px 0 0 !important;
+        border-left: none !important;
+        border-right: none !important;
+        border-bottom: none !important;
+        z-index: 120;
+        transform: translateY(105%);
+        transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+      }
+      .lab-panel.sheet-open { transform: translateY(0); }
+      .mobile-sheet-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: var(--sheet-mask);
+        z-index: 110;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 160ms ease;
+      }
+      .mobile-sheet-backdrop.sheet-open { opacity: 1; pointer-events: auto; }
+    }
+
+    /* 顶栏 */
+    .home-header {
+      height: 56px;
+      padding: 0 16px 0 20px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--paper-bg);
+      flex-shrink: 0;
+      z-index: 20;
+    }
+    .home-title {
+      flex: 1;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--paper-ink);
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .home-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--paper-ink-muted);
+      background: var(--paper-wash);
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+    .icon-btn {
+      width: 40px; height: 40px;
+      border: none; background: transparent;
+      border-radius: var(--r-card);
+      color: var(--paper-ink);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; padding: 0;
+    }
+    .icon-btn:active { background: var(--paper-wash); }
+    .icon-btn.primary { background: var(--accent-red); color: var(--accent-on); margin-left: 4px; }
+
+    /* 极简周历条 */
+    .week-strip {
+      padding: 2px 16px 10px;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+      border-bottom: 1px solid var(--paper-hairline);
+      background: var(--paper-bg);
+      flex-shrink: 0;
+      z-index: 20;
+    }
+    .week-day {
+      display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0;
+    }
+    .week-day .wd-name { font-size: 11px; color: var(--paper-ink-muted); }
+    .week-day .wd-num {
+      width: 26px; height: 26px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 600; color: var(--paper-ink);
+    }
+    .week-day.today .wd-num { background: var(--paper-ink); color: var(--paper-bg); }
+
+    /* 整理态顶部轻量提示条 */
+    .drag-banner {
+      position: absolute;
+      top: 56px; left: 0; right: 0;
+      height: 44px;
+      padding: 0 18px;
+      background: var(--paper-bg);
+      border-bottom: 1px solid var(--paper-hairline);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      z-index: 36;
+      opacity: 0; pointer-events: none;
+      transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .phone-frame.is-organizing .drag-banner { opacity: 1; }
+    .banner-mode { font-size: 13px; font-weight: 600; color: var(--paper-ink); }
+    .banner-hint { font-size: 12px; color: var(--paper-ink-muted); }
+
+    /* 主舞台 */
+    .stage {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      background: var(--paper-bg);
+      touch-action: none;
+    }
+
+    /* 常态卡堆层 */
+    .browse-layer {
+      position: absolute;
+      inset: 0;
+      transition: opacity 160ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .phone-frame.is-organizing .browse-layer { opacity: 0; pointer-events: none; }
+
+    .deck-slot {
+      position: absolute; left: 0; width: 100%; overflow: visible; pointer-events: none;
+    }
+    .swipe-shell {
+      position: relative; width: 92%; margin-left: 4%;
+      border-radius: var(--r-card); overflow: hidden;
+      pointer-events: auto; transform-origin: center top;
+      will-change: transform, opacity;
+    }
+    .swipe-actions {
+      position: absolute; top: 0; right: 0; bottom: 0;
+      display: flex; align-items: stretch; gap: 4px;
+      padding: 4px 4px 4px 8px;
+      background: var(--paper-wash);
+      border: 1px solid var(--paper-hairline);
+      border-radius: var(--r-card);
+    }
+    .swipe-btn {
+      border: none; border-radius: var(--r-card);
+      padding: 0 12px; min-width: 58px;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--paper-card); color: var(--paper-ink-soft); white-space: nowrap;
+    }
+    .swipe-btn:active { background: var(--paper-wash); }
+    .swipe-btn.danger { color: var(--accent-red); }
+    .swipe-btn.danger.armed { background: var(--accent-red); color: var(--accent-on); }
+
+    .matter-card {
+      position: relative;
+      background: var(--paper-card);
+      border: 1px solid var(--paper-hairline);
+      border-radius: var(--r-card);
+      padding: 16px 16px 14px 16px;
+      cursor: grab;
+      will-change: transform;
+      transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), border-color 280ms ease, background-color 320ms ease;
+    }
+    .matter-card.swiping { transition: none; }
+    .matter-card.just-settled {
+      border-color: var(--paper-ink);
+      background: var(--paper-wash);
+    }
+    .matter-card.has-cluster { padding-left: 19px; }
+    .matter-card .cluster-bar {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 3px 0 0 3px;
+    }
+    .matter-card .depth-shade {
+      position: absolute; inset: 0; background: var(--paper-ink);
+      pointer-events: none; border-radius: var(--r-card);
+    }
+    .matter-title {
+      font-size: 16px; line-height: 22px; font-weight: 600; color: var(--paper-ink); margin: 0;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .matter-desc {
+      font-size: 13px; line-height: 19px; color: var(--paper-ink-soft); margin: 5px 0 0;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .matter-meta {
+      font-size: 12px; line-height: 17px; color: var(--paper-ink-muted); margin: 8px 0 0;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .matter-meta .urgent { color: var(--accent-red); font-weight: 600; }
+
+    /* ==================== 物理夹层插纸整理层（共享同一 Stacking Context 实现真实夹层遮挡！） ==================== */
+    .org-layer {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .phone-frame.is-organizing .org-layer { opacity: 1; pointer-events: auto; }
+
+    .zone-divider {
+      position: absolute; top: 10px; bottom: 14px; width: 1px;
+      background: var(--paper-hairline); opacity: 0.38; pointer-events: none;
+    }
+    .scale-rail {
+      position: absolute; top: 10px; bottom: 14px; right: 10px; width: 96px;
+      border-left: 1px dashed var(--paper-hairline);
+      pointer-events: none;
+      display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end;
+      padding: 8px 2px;
+    }
+    .scale-rail-label { font-size: 11px; color: var(--paper-ink-muted); text-align: right; line-height: 15px; }
+
+    /* 关键：所有左侧卡片与被拖卡片放在同一个 org-stack-context 内，通过 z-index 实现真实物理夹层穿插！ */
+    .org-stack-context {
+      position: absolute;
+      inset: 0;
+      isolation: isolate;
+      pointer-events: none;
+    }
+
+    .slip-card-wrap {
+      position: absolute;
+      left: 16px;
+      top: 0;
+      pointer-events: none;
+      will-change: transform, width;
+    }
+
+    .slip-sheet {
+      position: relative;
+      width: 100%;
+      height: 84px;
+      background: var(--paper-card);
+      border: 1px solid var(--paper-hairline);
+      border-radius: var(--r-card);
+      padding: 9px 13px 9px 15px;
+      overflow: hidden;
+      transform-origin: center top;
+      will-change: transform, background-color, border-color;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+    }
+    /* 前卡被插入微掀开口时，顶边强化为清晰的纸口线 */
+    .slip-sheet.is-pocket-front {
+      border-top: 1.5px solid var(--paper-ink);
+    }
+    .slip-sheet.is-focus-global {
+      border-color: var(--paper-line);
+    }
+    .slip-bar {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 3.5px; border-radius: 3px 0 0 3px;
+    }
+    .slip-shade {
+      position: absolute; inset: 0; background: var(--paper-ink); pointer-events: none; opacity: 0;
+    }
+
+    /* 顶部卡眉贴紧旋转轴：100% 水平、全宽、零斜切 */
+    .slip-brow {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-height: 20px;
+    }
+    .slip-title {
+      font-size: 15px; line-height: 20px; font-weight: 600; color: var(--paper-ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0;
+    }
+    .slip-kpi {
+      font-size: 11px; line-height: 15px; font-weight: 600; color: var(--paper-ink-soft);
+      white-space: nowrap; flex-shrink: 0;
+      background: var(--paper-wash); padding: 1px 5px; border-radius: 3px;
+    }
+    .slip-kpi.urgent { color: var(--accent-red); background: transparent; padding: 0; }
+
+    .slip-desc {
+      font-size: 12px; line-height: 17px; color: var(--paper-ink-soft);
+      margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .slip-meta {
+      font-size: 11px; line-height: 15px; color: var(--paper-ink-muted);
+      margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .slip-sheet.is-cluster-target .slip-meta {
+      color: var(--paper-ink);
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    /* 被拖起的真实纸卡（与左侧卡片共享 z-index！插缝时直接钻进夹层，贴面时浮回最顶层） */
+    .drag-sheet-wrap {
+      position: absolute;
+      left: 0;
+      top: 0;
+      pointer-events: none;
+      will-change: transform, width;
+      display: none;
+    }
+    .drag-sheet {
+      position: relative;
+      width: 100%;
+      height: 70px;
+      padding: 8px 12px 8px 14px;
+      background: var(--paper-card);
+      border: 1.2px solid var(--paper-ink);
+      border-radius: var(--r-card);
+      box-shadow: 4px 4px 0 0 var(--paper-drag-shadow);
+      transform-origin: center top;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 3px;
+      overflow: hidden;
+      will-change: transform, box-shadow;
+    }
+    /* 当真正插入夹层中时，去掉外浮投影、贴合夹层纸感 */
+    .drag-sheet.is-slipped {
+      box-shadow: none;
+      border-color: var(--paper-line);
+    }
+    .drag-bar {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 3.5px; border-radius: 3px 0 0 3px;
+    }
+    .drag-brow {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+    }
+    .drag-title {
+      font-size: 14px; line-height: 19px; font-weight: 600; color: var(--paper-ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1;
+    }
+    .drag-badge {
+      font-size: 10px; font-weight: 600; color: var(--paper-ink-soft);
+      background: var(--paper-wash); padding: 1px 5px; border-radius: 3px; white-space: nowrap;
+    }
+    .drag-sheet.is-slipped .drag-badge {
+      background: var(--paper-ink);
+      color: var(--paper-bg);
+    }
+    .drag-status {
+      font-size: 11px; line-height: 15px; color: var(--paper-ink-muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .drag-sheet.status-cluster .drag-status {
+      color: var(--paper-ink);
+      font-weight: 600;
+    }
+    .dwell-bar {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+      background: var(--paper-ink);
+      transform-origin: left center;
+      transform: scaleX(0);
+    }
+
+    /* 毛细虚线连线（仅在右侧全局寻位时出现，推入插纸时隐去） */
+    .tether-svg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 990;
+    }
+
+    /* 底部悬浮导航 */
+    .home-dock {
+      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+      width: 65%; height: 40px;
+      background: var(--paper-card); border: 1px solid var(--paper-hairline);
+      border-radius: var(--r-card);
+      display: grid; grid-template-columns: repeat(4, 1fr); align-items: center;
+      z-index: 25; transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .phone-frame.is-organizing .home-dock { opacity: 0; pointer-events: none; }
+    .dock-item {
+      height: 100%; border: none; background: transparent;
+      color: var(--paper-ink-muted); display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .dock-item.active { color: var(--paper-ink); }
+    .dock-item.disabled { opacity: 0.35; cursor: default; }
+
+    /* 底部提示条 */
+    .toast {
+      position: absolute; left: 20px; right: 20px; bottom: 66px; min-height: 42px;
+      padding: 8px 14px; background: var(--paper-card);
+      border: 1px solid var(--paper-hairline); border-radius: var(--r-card);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      z-index: 60; opacity: 0; transform: translateY(8px); pointer-events: none;
+      transition: opacity 160ms cubic-bezier(0.2, 0, 0, 1), transform 160ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .toast.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .toast-text { font-size: 13px; color: var(--paper-ink); flex: 1; }
+    .toast-undo {
+      border: none; background: var(--paper-wash); color: var(--paper-ink);
+      font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: var(--r-card); cursor: pointer;
+    }
+
+    /* 调参面板 */
+    .lab-panel {
+      width: 350px; background: var(--panel-bg);
+      border: 1px solid var(--paper-hairline); border-radius: 8px;
+      padding: 18px 18px 22px;
+      display: flex; flex-direction: column; gap: 14px; color: var(--paper-ink);
+    }
+    .lab-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .lab-close {
+      display: none; border: none; background: var(--paper-wash); color: var(--paper-ink);
+      padding: 6px 10px; border-radius: var(--r-card); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    @media (max-width: 820px) { .lab-close { display: inline-flex; } }
+    .lab-title { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+    .lab-sub { font-size: 12px; line-height: 18px; color: var(--paper-ink-soft); margin: 0; }
+    .lab-section {
+      border-top: 1px solid var(--paper-hairline); padding-top: 12px;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .lab-label {
+      font-size: 12px; font-weight: 600; color: var(--paper-ink-soft);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .seg-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .seg-btn {
+      border: none; background: var(--paper-wash); color: var(--paper-ink-soft);
+      padding: 7px 8px; border-radius: var(--r-card); font-size: 12px;
+      cursor: pointer; flex: 1; text-align: center; white-space: nowrap;
+    }
+    .seg-btn.active { background: var(--paper-ink); color: var(--paper-bg); font-weight: 600; }
+    .toggle-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      font-size: 13px; color: var(--paper-ink);
+    }
+    .toggle-row small { display: block; font-size: 11px; color: var(--paper-ink-muted); margin-top: 2px; }
+    .switch {
+      width: 38px; height: 22px; border-radius: 3px;
+      background: var(--paper-wash); border: 1px solid var(--paper-hairline);
+      position: relative; cursor: pointer; flex-shrink: 0;
+    }
+    .switch.on { background: var(--paper-ink); border-color: var(--paper-ink); }
+    .switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px;
+      width: 16px; height: 16px; border-radius: 2px;
+      background: var(--paper-card); transition: transform 140ms ease;
+    }
+    .switch.on::after { transform: translateX(16px); background: var(--paper-bg); }
+    input[type="range"] { width: 100%; accent-color: var(--paper-ink); cursor: pointer; }
+    .telemetry {
+      background: var(--paper-card); border: 1px solid var(--paper-hairline);
+      border-radius: var(--r-card); padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 6px; font-size: 12px;
+    }
+    .tel-row { display: flex; justify-content: space-between; gap: 8px; }
+    .tel-k { color: var(--paper-ink-muted); }
+    .tel-v { color: var(--paper-ink); font-weight: 600; text-align: right; }
+    .zoom-meter { height: 6px; background: var(--paper-track); border-radius: 3px; overflow: hidden; margin-top: 2px; }
+    .zoom-meter-fill { height: 100%; width: 0%; background: var(--paper-ink); transition: width 40ms linear; }
+    .guide-list {
+      margin: 0; padding-left: 16px; font-size: 12px; line-height: 19px; color: var(--paper-ink-soft);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .guide-list b { color: var(--paper-ink); }
+  </style>
+</head>
+<body>
+  <div class="workspace">
+    <div class="phone-frame" id="phone">
+      <header class="home-header">
+        <div class="home-title">下午好 <span class="home-badge">夹层插纸</span></div>
+        <button class="icon-btn" id="btnParamsMobile" title="调参面板" aria-label="打开调参面板">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 7h16M4 17h16"></path>
+            <circle cx="9" cy="7" r="2.2" fill="var(--paper-bg)"></circle>
+            <circle cx="15" cy="17" r="2.2" fill="var(--paper-bg)"></circle>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnThemeQuick" title="切换亮/夜纸" aria-label="切换亮夜纸">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnResetQuick" title="重置示例数据" aria-label="重置示例">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+        <button class="icon-btn primary" id="btnAddQuick" title="新增测试事项" aria-label="新建事项">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+        </button>
+      </header>
+
+      <div class="week-strip" id="weekStrip"></div>
+
+      <div class="drag-banner" id="dragBanner">
+        <span class="banner-mode" id="bannerMode">夹层插纸</span>
+        <span class="banner-hint" id="bannerHint">右拉看全局 · 悬停卡身成簇</span>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="browse-layer" id="browseLayer"></div>
+
+        <!-- 物理夹层插纸整理层（无虚线占位符，真实 Z-Index 穿插遮挡！） -->
+        <div class="org-layer" id="orgLayer">
+          <div class="zone-divider" id="divLocal"></div>
+          <div class="zone-divider" id="divGlobal"></div>
+          <div class="scale-rail" id="scaleRail">
+            <div class="scale-rail-label">全局叠放<br>上下划定位</div>
+            <div class="scale-rail-label">← 左推插纸<br>钻进夹缝</div>
+          </div>
+
+          <!-- 同一 Stacking Context：左侧卡片 zIndex = 10,20,30...；被拖纸卡插缝时切为 i*10+5，贴面时 999 -->
+          <div class="org-stack-context" id="orgStackContext">
+            <div id="orgCardsHost"></div>
+            <div class="drag-sheet-wrap" id="dragSheetWrap">
+              <div class="drag-sheet" id="dragSheet">
+                <div class="drag-bar" id="dragBar"></div>
+                <div class="drag-brow">
+                  <div class="drag-title" id="dragTitle"></div>
+                  <span class="drag-badge mono" id="dragBadge">插缝</span>
+                </div>
+                <div class="drag-status" id="dragStatus"></div>
+                <div class="dwell-bar" id="dwellBar"></div>
+              </div>
+            </div>
+          </div>
+
+          <svg class="tether-svg" id="tetherSvg">
+            <line id="tetherLine" x1="0" y1="0" x2="0" y2="0" stroke="var(--paper-dash)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0" />
+            <circle id="tetherDot" cx="0" cy="0" r="3" fill="var(--paper-ink)" opacity="0" />
+          </svg>
+        </div>
+      </div>
+
+      <nav class="home-dock" aria-label="底部导航">
+        <button class="dock-item active" id="dockCards" title="回到卡片开头">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+            <rect x="4" y="7" width="13" height="12" rx="2"></rect>
+            <path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"></path>
+          </svg>
+        </button>
+        <button class="dock-item" title="时间线（演示占位）">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="12" cy="12" r="8"></circle>
+            <path d="M12 8v4l2.5 2"></path>
+          </svg>
+        </button>
+        <button class="dock-item disabled" title="复盘（暂未开放）">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M6 18v-5M12 18V7M18 18v-8"></path>
+          </svg>
+        </button>
+        <button class="dock-item" title="设置（演示占位）">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+          </svg>
+        </button>
+      </nav>
+
+      <div class="toast" id="toast">
+        <span class="toast-text" id="toastText"></span>
+        <button class="toast-undo" id="toastUndo" style="display:none;">撤销</button>
+      </div>
+    </div>
+
+    <div class="mobile-sheet-backdrop" id="sheetBackdrop"></div>
+
+    <!-- 调参面板（一键对比 0° 正平 vs 14° / 22° / 30° 上宽下窄） -->
+    <aside class="lab-panel" id="labPanel">
+      <div class="lab-head">
+        <div>
+          <h1 class="lab-title">物理夹层插纸 Demo</h1>
+          <p class="lab-sub">无虚线占位符、卡片不乱跳：被拖纸卡直接钻进两张卡的夹层背后被前卡顶边压住；悬停中部则浮贴正面成簇。</p>
+        </div>
+        <button class="lab-close" id="btnCloseSheet">收起</button>
+      </div>
+
+      <div class="lab-section">
+        <div class="lab-label"><span>体验重点</span></div>
+        <ol class="guide-list">
+          <li><b>长按抬起后向右拉</b>：左侧合拢成紧凑的上宽下窄纸卡盒，上下划快速定位。</li>
+          <li><b>向左推入两卡之间（排序）</b>：没有占位符！纸卡直接<b>钻进下方前卡的宽顶边背后</b>，前卡原地微掀开口接纸，其余卡片稳固不动。</li>
+          <li><b>停在目标卡正中（成簇）</b>：纸卡<b>浮回最顶层</b>正贴其上，目标卡染淡簇浅底，一秒分辨“插缝”与“叠簇”。</li>
+        </ol>
+      </div>
+
+      <div class="lab-section">
+        <div class="lab-label"><span>实时状态</span><span class="mono" id="telZone">浏览态</span></div>
+        <div class="telemetry">
+          <div class="tel-row"><span class="tel-k">缩放尺度 zoom (0全局→1局部)</span><span class="tel-v mono" id="telZoom">1.00</span></div>
+          <div class="zoom-meter"><div class="zoom-meter-fill" id="zoomMeterFill"></div></div>
+          <div class="tel-row"><span class="tel-k">当前物理姿态</span><span class="tel-v" id="telPose">—</span></div>
+          <div class="tel-row"><span class="tel-k">当前落点意图</span><span class="tel-v" id="telIntent">—</span></div>
+        </div>
+      </div>
+
+      <div class="lab-section">
+        <div class="lab-label"><span>X 轴上宽下窄倾角（局部 / 全局）</span></div>
+        <div class="seg-row" id="tiltPreset">
+          <button class="seg-btn" data-local="0" data-global="0">0° 正平</button>
+          <button class="seg-btn active" data-local="14" data-global="24">14° 轻斜</button>
+          <button class="seg-btn" data-local="22" data-global="32">22° 中斜</button>
+          <button class="seg-btn" data-local="30" data-global="40">30° 深斜</button>
+        </div>
+
+        <div class="lab-label"><span>卡片数量</span></div>
+        <div class="seg-row" id="countPreset">
+          <button class="seg-btn" data-count="6">6 张</button>
+          <button class="seg-btn active" data-count="16">16 张</button>
+          <button class="seg-btn" data-count="28">28 张</button>
+        </div>
+
+        <div class="lab-label"><span>纸面模式</span></div>
+        <div class="seg-row" id="themePreset">
+          <button class="seg-btn active" data-theme="light">亮纸</button>
+          <button class="seg-btn" data-theme="dark">夜纸</button>
+        </div>
+      </div>
+
+      <div class="lab-section">
+        <div class="toggle-row">
+          <div>
+            前卡原地微掀开口
+            <small>纸卡钻进夹缝时，下方前卡原地多微掀 +7° 接纸，不顶跑列表</small>
+          </div>
+          <div class="switch on" id="swPocketLift" role="switch" aria-checked="true"></div>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            横移锚点锁定（防 Focus Drift）
+            <small>从右往左推入时锁住瞄准卡片，防手抖跑偏</small>
+          </div>
+          <div class="switch on" id="swAnchorLock" role="switch" aria-checked="true"></div>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            全局区松手安全取消
+            <small>在最右侧全局区松手回原位，防盲放</small>
+          </div>
+          <div class="switch on" id="swSafeCancel" role="switch" aria-checked="true"></div>
+        </div>
+
+        <div class="lab-label"><span>拖拽触发延迟</span></div>
+        <div class="seg-row" id="holdPreset">
+          <button class="seg-btn active" data-hold="260">手机 260ms</button>
+          <button class="seg-btn" data-hold="110">快速 110ms</button>
+          <button class="seg-btn" data-hold="0">鼠标快测</button>
+        </div>
+
+        <div>
+          <div class="lab-label"><span>成簇悬停阈值</span><span class="mono" id="dwellVal">260 ms</span></div>
+          <input type="range" id="dwellRange" min="140" max="500" step="20" value="260" />
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+  (() => {
+    const CLUSTER_ROLES = [
+      { key: 'pine',     name: '松花绿', color: 'var(--cluster-pine)',     tint: 'var(--cluster-pine-tint)' },
+      { key: 'wisteria', name: '藤紫',   color: 'var(--cluster-wisteria)', tint: 'var(--cluster-wisteria-tint)' },
+      { key: 'kerria',   name: '山吹黄', color: 'var(--cluster-kerria)',   tint: 'var(--cluster-kerria-tint)' },
+      { key: 'indigo',   name: '黛蓝',   color: 'var(--cluster-indigo)',   tint: 'var(--cluster-indigo-tint)' },
+      { key: 'ink',      name: '墨',     color: 'var(--cluster-ink)',      tint: 'var(--cluster-ink-tint)' },
+    ];
+
+    const SEED_MATTERS = [
+      { title: '健身', kpi: '今日1次', desc: '下班去力量区，深蹲与卧推交替', meta: '今日 1 次 · 连续 8 天', cluster: 'c1' },
+      { title: '跑步 5 公里', kpi: '本周3次', desc: '保持 6 分内配速，拉伸小腿', meta: '今日 0 次 · 本周 3 次', cluster: 'c1' },
+      { title: '体态拉伸', kpi: '连续12天', desc: '', meta: '今日已完成 · 连续 12 天', cluster: 'c1' },
+      { title: '六级考试', kpi: '剩17天', desc: '带身份证、准考证与 2B 铅笔', meta: '截止 12.13 · 还剩 17 天', cluster: 'c2' },
+      { title: '听力跟读', kpi: '30分钟', desc: '每天精听一套真题长对话', meta: '今日 30 分钟 · 累计 420 分钟', cluster: 'c2' },
+      { title: '背单词', kpi: '50/5250', desc: '', meta: '今日 50 · 累计 5250', cluster: 'c2' },
+      { title: '雅思口语', kpi: '3 / 12', desc: 'Part 2 串题素材整理', meta: '3 / 12 · 备注', cluster: 'c2' },
+      { title: '书单', kpi: '2 / 6', desc: '三体、活着、百年孤独、设计心理学', meta: '2 / 6 · 含 1 个事项', cluster: null },
+      { title: '课程汇报', kpi: '今天18:00', desc: '补齐交互原型视频和结论页', meta: '今天截止 · 18:00', urgent: true, cluster: 'c3' },
+      { title: '毕业论文开题', kpi: '剩6天', desc: '核对参考文献格式与导师批注', meta: '截止 12.02 · 还剩 6 天', cluster: 'c3' },
+      { title: '周会材料', kpi: '1 / 4', desc: '', meta: '1 / 4', cluster: 'c3' },
+      { title: '周末采购', kpi: '2 / 5', desc: '牛奶、燕麦、咖啡豆、洗洁精', meta: '2 / 5', cluster: null },
+      { title: '摄影散步', kpi: '累计9次', desc: '带 35mm 定焦去老街拍光影', meta: '累计 9 次', cluster: null },
+      { title: '电影片单', kpi: '4 / 11', desc: '想重看是枝裕和与杨德昌', meta: '4 / 11', cluster: null },
+      { title: '学 Unity 着色器', kpi: '累计6次', desc: '复现水墨描边与纸纹后处理', meta: '累计 6 次 · 备注', cluster: 'c4' },
+      { title: 'GameJam 灵感库', kpi: '5 / 9', desc: '用一张纸折出关卡机制', meta: '5 / 9', cluster: 'c4' },
+      { title: '体检预约', kpi: '剩9天', desc: '空腹抽血，提前 10 分钟到院', meta: '截止 12.05 · 还剩 9 天', cluster: null },
+      { title: '换季衣物收纳', kpi: '0 / 3', desc: '清理大衣送干洗', meta: '0 / 3', cluster: null },
+      { title: '牙科复查', kpi: '逾期1天', desc: '', meta: '已逾期 1 天', urgent: true, cluster: null },
+      { title: '手冲咖啡记录', kpi: '累计34次', desc: '耶加雪菲 15g / 91℃ / 2分10秒', meta: '今日 1 次 · 累计 34 次', cluster: null },
+      { title: '记账复盘', kpi: '累计11次', desc: '月底核对订阅项与大额支出', meta: '累计 11 次', cluster: 'c5' },
+      { title: '房租与水电', kpi: '剩5天', desc: '每月 1 号前转账留凭证', meta: '截止 12.01 · 还剩 5 天', cluster: 'c5' },
+      { title: '备用金储蓄', kpi: '18000', desc: '', meta: '累计 18000', cluster: 'c5' },
+      { title: '旅行装备清单', kpi: '6 / 8', desc: '充电宝、转换插头、收纳袋', meta: '6 / 8', cluster: null },
+      { title: '给家里打电话', kpi: '本周1次', desc: '', meta: '本周 1 次', cluster: null },
+      { title: '整理相册备份', kpi: '0 / 4', desc: '导出上季度 RAW 原片到硬盘', meta: '0 / 4', cluster: null },
+      { title: '练习钢笔字', kpi: '连续5天', desc: '临摹田英章行楷每日一页', meta: '今日 1 页 · 连续 5 天', cluster: null },
+      { title: '维修自行车刹车', kpi: '备注', desc: '后刹片磨损有点异响', meta: '备注', cluster: null },
+    ];
+
+    const state = {
+      matters: [],
+      clusters: new Map(),
+      nextId: 100,
+      nextClusterId: 10,
+      countPreset: 16,
+      tiltLocalDeg: 14,   // 局部态也保持 14° 轻度上宽下窄，绝不拍回死板 0° 平面！
+      tiltGlobalDeg: 24,  // 全局态 24° 优雅文件夹叠放
+      pocketLift: true,   // 前卡原地微掀 +7° 开口
+      theme: 'light',
+      holdMs: 260,
+      anchorLock: true,
+      safeCancel: true,
+      dwellMs: 260,
+      deckOffset: 0,
+      deckLimit: 0,
+      swipedId: null,
+      armedDeleteId: null,
+      settledId: null,
+      settledTimer: null,
+      scrollAnimRaf: 0,
+      undoSnapshot: null,
+      toastTimer: null,
+    };
+
+    const dom = {
+      phone: document.getElementById('phone'),
+      weekStrip: document.getElementById('weekStrip'),
+      stage: document.getElementById('stage'),
+      browseLayer: document.getElementById('browseLayer'),
+      orgLayer: document.getElementById('orgLayer'),
+      orgCardsHost: document.getElementById('orgCardsHost'),
+      dragSheetWrap: document.getElementById('dragSheetWrap'),
+      dragSheet: document.getElementById('dragSheet'),
+      dragBar: document.getElementById('dragBar'),
+      dragTitle: document.getElementById('dragTitle'),
+      dragBadge: document.getElementById('dragBadge'),
+      dragStatus: document.getElementById('dragStatus'),
+      dwellBar: document.getElementById('dwellBar'),
+      tetherLine: document.getElementById('tetherLine'),
+      tetherDot: document.getElementById('tetherDot'),
+      bannerMode: document.getElementById('bannerMode'),
+      bannerHint: document.getElementById('bannerHint'),
+      divLocal: document.getElementById('divLocal'),
+      divGlobal: document.getElementById('divGlobal'),
+      scaleRail: document.getElementById('scaleRail'),
+      toast: document.getElementById('toast'),
+      toastText: document.getElementById('toastText'),
+      toastUndo: document.getElementById('toastUndo'),
+      telZone: document.getElementById('telZone'),
+      telZoom: document.getElementById('telZoom'),
+      zoomMeterFill: document.getElementById('zoomMeterFill'),
+      telPose: document.getElementById('telPose'),
+      telIntent: document.getElementById('telIntent'),
+      labPanel: document.getElementById('labPanel'),
+      sheetBackdrop: document.getElementById('sheetBackdrop'),
+    };
+
+    function initWeekStrip() {
+      const names = ['一', '二', '三', '四', '五', '六', '日'];
+      const nums = [23, 24, 25, 26, 27, 28, 29];
+      dom.weekStrip.innerHTML = names.map((n, i) => `
+        <div class="week-day ${i === 3 ? 'today' : ''}">
+          <span class="wd-name">${n}</span>
+          <span class="wd-num mono">${nums[i]}</span>
+        </div>
+      `).join('');
+    }
+
+    function roleInfo(roleKey) { return CLUSTER_ROLES.find(r => r.key === roleKey) || CLUSTER_ROLES[0]; }
+    function clusterInfo(clusterId) {
+      if (!clusterId) return null;
+      const rk = state.clusters.get(clusterId);
+      return rk ? roleInfo(rk) : null;
+    }
+    function pickNextClusterRole() {
+      const used = new Set(state.clusters.values());
+      for (const r of CLUSTER_ROLES) if (!used.has(r.key)) return r.key;
+      return CLUSTER_ROLES[state.clusters.size % CLUSTER_ROLES.length].key;
+    }
+    function cleanupSingletonClusters() {
+      const counts = new Map();
+      for (const m of state.matters) {
+        if (m.clusterId) counts.set(m.clusterId, (counts.get(m.clusterId) || 0) + 1);
+      }
+      for (const m of state.matters) {
+        if (m.clusterId && (counts.get(m.clusterId) || 0) < 2) m.clusterId = null;
+      }
+      for (const cid of [...state.clusters.keys()]) {
+        if ((counts.get(cid) || 0) < 2) state.clusters.delete(cid);
+      }
+    }
+
+    function loadSeed(count) {
+      state.countPreset = count;
+      state.clusters = new Map([
+        ['c1', 'pine'], ['c2', 'wisteria'], ['c3', 'kerria'], ['c4', 'indigo'], ['c5', 'ink'],
+      ]);
+      state.matters = SEED_MATTERS.slice(0, count).map((item, idx) => ({
+        id: 'm' + (idx + 1),
+        title: item.title,
+        kpi: item.kpi,
+        desc: item.desc,
+        meta: item.meta,
+        urgent: !!item.urgent,
+        clusterId: item.cluster,
+      }));
+      cleanupSingletonClusters();
+      state.deckOffset = 0;
+      state.swipedId = null;
+      state.armedDeleteId = null;
+      renderBrowseDeck();
+    }
+
+    function takeSnapshot() {
+      return {
+        matters: state.matters.map(m => ({ ...m })),
+        clusters: new Map(state.clusters),
+        deckOffset: state.deckOffset,
+      };
+    }
+    function restoreSnapshot(snap) {
+      if (!snap) return;
+      state.matters = snap.matters.map(m => ({ ...m }));
+      state.clusters = new Map(snap.clusters);
+      state.deckOffset = snap.deckOffset;
+      state.swipedId = null;
+      state.armedDeleteId = null;
+      renderBrowseDeck();
+    }
+    function showToast(text, allowUndo = false) {
+      clearTimeout(state.toastTimer);
+      dom.toastText.textContent = text;
+      dom.toastUndo.style.display = allowUndo && state.undoSnapshot ? 'inline-flex' : 'none';
+      dom.toast.classList.add('visible');
+      state.toastTimer = setTimeout(() => dom.toast.classList.remove('visible'), 3200);
+    }
+    function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch {} }
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function smoothstep(t) { const c = clamp(t, 0, 1); return c * c * (3 - 2 * c); }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    // ==================== 常态首页卡堆 ====================
+    let browseCardNodes = new Map();
+    let browseHeights = new Map();
+    const DOCK_CLEARANCE = 64;
+    function estimateBrowseHeight(m) { return (m.desc ? 101 : 77); }
+
+    function computeBrowseLayout() {
+      const H = dom.stage.clientHeight || 660;
+      const usable = Math.max(200, H - DOCK_CLEARANCE);
+      const n = state.matters.length;
+      if (n === 0) return { positions: [], faces: [], limit: 0, usable, H };
+      const faces = state.matters.map(m => browseHeights.get(m.id) || estimateBrowseHeight(m));
+      const positions = [];
+      let y = 12;
+      for (let i = 0; i < n; i++) {
+        positions.push({ top: y, h: faces[i] });
+        if (i + 1 < n) {
+          const same = state.matters[i].clusterId && state.matters[i].clusterId === state.matters[i + 1].clusterId;
+          y += faces[i] + (same ? 4 : 12);
+        }
+      }
+      const totalContent = y + faces[n - 1] + 16;
+      return { positions, faces, limit: Math.max(0, totalContent - usable), usable, H };
+    }
+
+    function renderBrowseDeck() {
+      const layout = computeBrowseLayout();
+      state.deckLimit = layout.limit;
+      state.deckOffset = clamp(state.deckOffset, 0, layout.limit);
+
+      if (state.matters.length === 0) {
+        dom.browseLayer.innerHTML = `<div style="text-align:center;margin-top:180px;font-size:13px;color:var(--paper-ink-muted);">还没有事项，点右上角 + 添加</div>`;
+        return;
+      }
+
+      const existing = new Set();
+      const topAnchor = 12;
+      let heightChanged = false;
+
+      state.matters.forEach((m, i) => {
+        existing.add(m.id);
+        let slot = browseCardNodes.get(m.id);
+        if (!slot) {
+          slot = document.createElement('div');
+          slot.className = 'deck-slot';
+          slot.dataset.id = m.id;
+          dom.browseLayer.appendChild(slot);
+          browseCardNodes.set(m.id, slot);
+        }
+
+        const cInfo = clusterInfo(m.clusterId);
+        const isSwiped = state.swipedId === m.id;
+        const isArmed = state.armedDeleteId === m.id;
+        const actionWidth = m.clusterId ? 204 : 136;
+
+        const sig = `${m.title}|${m.desc}|${m.meta}|${m.clusterId || ''}|${isArmed}`;
+        if (slot.dataset.sig !== sig) {
+          slot.dataset.sig = sig;
+          slot.innerHTML = `
+            <div class="swipe-shell">
+              <div class="swipe-actions">
+                ${m.clusterId ? `<button class="swipe-btn" data-act="detach" data-id="${m.id}">移出关联</button>` : ''}
+                <button class="swipe-btn" data-act="archive" data-id="${m.id}">归档</button>
+                <button class="swipe-btn danger ${isArmed ? 'armed' : ''}" data-act="delete" data-id="${m.id}">${isArmed ? '确认删除' : '删除'}</button>
+              </div>
+              <div class="matter-card ${cInfo ? 'has-cluster' : ''}" data-card-id="${m.id}">
+                ${cInfo ? `<div class="cluster-bar" style="background:${cInfo.color}"></div>` : ''}
+                <div class="depth-shade" style="opacity:0"></div>
+                <p class="matter-title">${escapeHtml(m.title)}</p>
+                ${m.desc ? `<p class="matter-desc">${escapeHtml(m.desc)}</p>` : ''}
+                <p class="matter-meta mono">${m.urgent ? `<span class="urgent">${escapeHtml(m.meta)}</span>` : escapeHtml(m.meta)}</p>
+              </div>
+            </div>
+          `;
+        }
+
+        const shell = slot.firstElementChild;
+        const card = shell.querySelector('.matter-card');
+        const shade = card.querySelector('.depth-shade');
+        const measured = card.offsetHeight || estimateBrowseHeight(m);
+        if (browseHeights.get(m.id) !== measured) {
+          browseHeights.set(m.id, measured);
+          heightChanged = true;
+        }
+
+        const rawY = layout.positions[i].top - state.deckOffset;
+        let y = rawY, scaleX = 1, tilt = 0, shadeOpacity = 0, opacity = 1, visible = true;
+        const aboveLimit = topAnchor + 6;
+        if (rawY < aboveLimit) {
+          const past = (aboveLimit - rawY) / 110;
+          const capped = Math.min(2.4, past);
+          y = topAnchor - Math.min(2, capped) * 8 + Math.max(0, 1 - capped) * 4;
+          scaleX = 1 - Math.min(2, capped) * 0.038;
+          shadeOpacity = Math.min(0.14, capped * 0.055);
+          if (past > 2.35) opacity = Math.max(0, 1 - (past - 2.35) * 2.5);
+          if (opacity <= 0.01) visible = false;
+        } else if (rawY > layout.usable - 30) {
+          const below = (rawY - (layout.usable - 30)) / 88;
+          tilt = Math.min(48, below * 24);
+          scaleX = Math.max(0.85, 1 - tilt * 0.0026);
+          shadeOpacity = Math.min(0.08, below * 0.03);
+          opacity = Math.max(0, 1 - Math.max(0, below - 1.7) * 0.9);
+          if (opacity <= 0.01) visible = false;
+        }
+
+        slot.style.display = visible ? 'block' : 'none';
+        slot.style.zIndex = String(i + 1);
+        slot.style.top = `${y}px`;
+        slot.style.height = `${measured + 6}px`;
+        shell.style.opacity = String(opacity);
+        shell.style.transform = `perspective(600px) scaleX(${scaleX.toFixed(4)}) rotateX(${tilt.toFixed(2)}deg)`;
+        shade.style.opacity = String(shadeOpacity.toFixed(3));
+        if (!card.classList.contains('swiping')) {
+          card.style.transform = isSwiped ? `translateX(${-actionWidth}px)` : 'translateX(0px)';
+        }
+        card.classList.toggle('just-settled', state.settledId === m.id);
+      });
+
+      for (const [id, node] of browseCardNodes.entries()) {
+        if (!existing.has(id)) { node.remove(); browseCardNodes.delete(id); }
+      }
+      if (heightChanged && !renderBrowseDeck._relaid) {
+        renderBrowseDeck._relaid = true;
+        renderBrowseDeck();
+        renderBrowseDeck._relaid = false;
+      }
+    }
+
+    // ==================== 物理夹层插纸 + 轻度 X 轴上宽下窄引擎 ====================
+    const CARD_H = 84;
+    const DRAG_H = 70;
+
+    const org = {
+      active: false,
+      pointerId: null,
+      sourceMatter: null,
+      remaining: [],
+      nodes: [],
+      stageRect: null,
+      W: 390,
+      H: 660,
+      padTop: 18,
+      padBottom: 20,
+      xLocal: 212,
+      xGlobal: 304,
+      fingerX: 0,
+      fingerY: 0,
+      prevX: 0,
+      prevY: 0,
+      targetZoom: 1,
+      zoom: 1,
+      focusIdx: 0,
+      anchorIdx: 0,
+      anchorScreenY: 240,
+      intent: null,
+      hoverTargetId: null,
+      hoverStartAt: 0,
+      clusterLockedId: null,
+      lastHapticKey: '',
+      rafId: 0,
+      renderedFrames: [],
+      // 浮卡平滑位置（实现温柔吸附入缝，不生硬闪现）
+      dragX: 0,
+      dragY: 0,
+      dragW: 152,
+      pocketOpenAnim: [], // 每张卡的前卡微掀平滑状态 [0..1]
+    };
+
+    function startOrganize(matterId, clientX, clientY, pointerId) {
+      const idx = state.matters.findIndex(m => m.id === matterId);
+      if (idx < 0) return;
+
+      state.swipedId = null;
+      state.armedDeleteId = null;
+
+      org.active = true;
+      org.pointerId = pointerId;
+      org.sourceMatter = state.matters[idx];
+      org.remaining = state.matters.filter(m => m.id !== matterId);
+      org.pocketOpenAnim = org.remaining.map(() => 0);
+
+      org.stageRect = dom.stage.getBoundingClientRect();
+      org.W = org.stageRect.width;
+      org.H = org.stageRect.height;
+      org.xLocal = Math.round(org.W * 0.54);
+      org.xGlobal = Math.round(org.W * 0.78);
+
+      dom.divLocal.style.left = `${org.xLocal}px`;
+      dom.divGlobal.style.left = `${org.xGlobal}px`;
+
+      org.fingerX = clamp(clientX - org.stageRect.left, 0, org.W);
+      org.fingerY = clamp(clientY - org.stageRect.top, 0, org.H);
+      org.prevX = org.fingerX;
+      org.prevY = org.fingerY;
+      org.dragX = clamp(org.fingerX - 70, 16, org.W - 160);
+      org.dragY = clamp(org.fingerY - 40, 10, org.H - DRAG_H - 12);
+      org.dragW = 152;
+
+      const initialFocus = clamp(idx, 0, Math.max(0, org.remaining.length - 1));
+      org.targetZoom = 1;
+      org.zoom = 1;
+      org.focusIdx = initialFocus;
+      org.anchorIdx = initialFocus;
+      org.anchorScreenY = clamp(org.fingerY, org.padTop + 70, org.H - org.padBottom - 90);
+      org.intent = { type: 'reorder', insertIdx: idx, inheritClusterId: null };
+      org.hoverTargetId = null;
+      org.hoverStartAt = 0;
+      org.clusterLockedId = null;
+      org.lastHapticKey = '';
+
+      dom.orgCardsHost.innerHTML = '';
+      org.nodes = org.remaining.map(m => {
+        const wrap = document.createElement('div');
+        wrap.className = 'slip-card-wrap';
+        wrap.innerHTML = `
+          <div class="slip-sheet">
+            <div class="slip-bar"></div>
+            <div class="slip-shade"></div>
+            <div class="slip-brow">
+              <div class="slip-title">${escapeHtml(m.title)}</div>
+              <span class="slip-kpi mono ${m.urgent ? 'urgent' : ''}">${escapeHtml(m.kpi || '')}</span>
+            </div>
+            <div class="slip-desc">${escapeHtml(m.desc || '')}</div>
+            <div class="slip-meta mono">${escapeHtml(m.meta)}</div>
+          </div>
+        `;
+        dom.orgCardsHost.appendChild(wrap);
+        return wrap;
+      });
+
+      const cInfo = clusterInfo(org.sourceMatter.clusterId);
+      dom.dragBar.style.background = cInfo ? cInfo.color : 'transparent';
+      dom.dragTitle.textContent = org.sourceMatter.title;
+      dom.dragSheetWrap.style.display = 'block';
+
+      dom.phone.classList.add('is-organizing');
+      vibrate(14);
+
+      cancelAnimationFrame(org.rafId);
+      org.rafId = requestAnimationFrame(orgTick);
+    }
+
+    function updateOrganizePointer(clientX, clientY) {
+      if (!org.active) return;
+      const nx = clamp(clientX - org.stageRect.left, 0, org.W);
+      const ny = clamp(clientY - org.stageRect.top, 0, org.H);
+      const dx = nx - org.prevX;
+      const dy = ny - org.prevY;
+      org.prevX = nx;
+      org.prevY = ny;
+      org.fingerX = nx;
+      org.fingerY = ny;
+
+      const u = (org.xGlobal - nx) / Math.max(1, org.xGlobal - org.xLocal);
+      org.targetZoom = smoothstep(u);
+
+      const M = org.remaining.length;
+      if (M === 0) return;
+
+      const trackH = org.H - org.padTop - org.padBottom;
+
+      if (org.targetZoom < 0.16) {
+        const normY = clamp((ny - (org.padTop + 18)) / Math.max(1, trackH - 72), 0, 1);
+        const mapped = normY * (M - 1);
+        org.focusIdx = mapped;
+        org.anchorIdx = mapped;
+        org.anchorScreenY = clamp(ny, org.padTop + 70, org.H - org.padBottom - 90);
+        org.hoverTargetId = null;
+        org.clusterLockedId = null;
+      } else if (org.targetZoom < 0.78) {
+        if (!state.anchorLock) {
+          const normY = clamp((ny - (org.padTop + 18)) / Math.max(1, trackH - 72), 0, 1);
+          org.focusIdx = lerp(org.focusIdx, normY * (M - 1), 0.35);
+          org.anchorIdx = org.focusIdx;
+        } else {
+          const mostlyVertical = Math.abs(dy) > Math.abs(dx) * 1.4;
+          if (mostlyVertical) {
+            const deltaItems = (dy / 82) * lerp(2.0, 0.7, org.targetZoom);
+            org.anchorIdx = clamp(org.anchorIdx + deltaItems, 0, M - 1);
+            org.focusIdx = org.anchorIdx;
+          }
+          org.anchorScreenY = clamp(lerp(org.anchorScreenY, ny, 0.12), org.padTop + 70, org.H - org.padBottom - 90);
+        }
+      } else {
+        if (ny < org.padTop + 54) {
+          const push = (org.padTop + 54 - ny) / 54;
+          org.anchorIdx = clamp(org.anchorIdx - push * 0.14, 0, M - 1);
+          org.focusIdx = org.anchorIdx;
+        } else if (ny > org.H - org.padBottom - 58) {
+          const push = (ny - (org.H - org.padBottom - 58)) / 58;
+          org.anchorIdx = clamp(org.anchorIdx + push * 0.14, 0, M - 1);
+          org.focusIdx = org.anchorIdx;
+        }
+      }
+    }
+
+    function detectInheritedCluster(insertIdx) {
+      const prev = org.remaining[insertIdx - 1];
+      const next = org.remaining[insertIdx];
+      if (prev && next && prev.clusterId && prev.clusterId === next.clusterId) return prev.clusterId;
+      const srcCid = org.sourceMatter?.clusterId;
+      if (srcCid && ((prev && prev.clusterId === srcCid) || (next && next.clusterId === srcCid))) return srcCid;
+      return null;
+    }
+
+    function previewClusterRoleFor(targetMatter) {
+      if (targetMatter.clusterId) return state.clusters.get(targetMatter.clusterId) || 'pine';
+      if (org.sourceMatter?.clusterId) return state.clusters.get(org.sourceMatter.clusterId) || 'pine';
+      return pickNextClusterRole();
+    }
+
+    function computeIntent(now) {
+      const M = org.remaining.length;
+      if (M === 0) {
+        org.intent = { type: 'reorder', insertIdx: 0, inheritClusterId: null };
+        return;
+      }
+
+      // 还在右侧全局/过渡区
+      if (org.zoom < 0.62) {
+        org.hoverTargetId = null;
+        org.clusterLockedId = null;
+        if (state.safeCancel && org.targetZoom < 0.25) {
+          org.intent = { type: 'cancel' };
+        } else {
+          const insertIdx = clamp(Math.round(org.focusIdx), 0, M);
+          org.intent = { type: 'reorder', insertIdx, inheritClusterId: detectInheritedCluster(insertIdx), slipped: false };
+        }
+        return;
+      }
+
+      const frames = org.renderedFrames;
+      if (frames.length !== M) return;
+
+      const py = org.fingerY;
+      // 查找手指命中的卡片
+      let hitIdx = -1;
+      for (let i = 0; i < M; i++) {
+        const f = frames[i];
+        if (py >= f.top - 4 && py <= f.top + f.visibleH + 4) {
+          hitIdx = i;
+          break;
+        }
+      }
+
+      if (hitIdx >= 0) {
+        const f = frames[hitIdx];
+        const m = org.remaining[hitIdx];
+        const rel = clamp((py - f.top) / Math.max(1, f.visibleH), 0, 1);
+
+        // 中部 44% 核心区：悬停成簇（贴面叠合）
+        if (f.visibleH >= 52 && rel >= 0.28 && rel <= 0.72) {
+          if (org.hoverTargetId !== m.id) {
+            org.hoverTargetId = m.id;
+            org.hoverStartAt = now;
+            org.clusterLockedId = null;
+          }
+          const elapsed = now - org.hoverStartAt;
+          if (elapsed >= state.dwellMs) {
+            if (org.clusterLockedId !== m.id) {
+              org.clusterLockedId = m.id;
+              vibrate(18);
+            }
+            const previewRole = previewClusterRoleFor(m);
+            org.intent = { type: 'cluster', targetIdx: hitIdx, targetId: m.id, targetTitle: m.title, previewRole };
+            return;
+          }
+          // 悬停蓄力中：先按就近边缘呈现插缝，同时底条蓄力提示“停住成簇”
+          const insertIdx = rel < 0.5 ? hitIdx : hitIdx + 1;
+          org.intent = {
+            type: 'reorder',
+            insertIdx,
+            inheritClusterId: detectInheritedCluster(insertIdx),
+            slipped: true,
+            hoverProgress: clamp(elapsed / Math.max(1, state.dwellMs), 0, 1),
+          };
+          return;
+        }
+
+        // 上/下边缘区：果断切入夹层插纸！
+        org.hoverTargetId = null;
+        org.clusterLockedId = null;
+        const insertIdx = rel < 0.5 ? hitIdx : hitIdx + 1;
+        org.intent = { type: 'reorder', insertIdx, inheritClusterId: detectInheritedCluster(insertIdx), slipped: true };
+        return;
+      }
+
+      // 落在首项之上或末项之下
+      org.hoverTargetId = null;
+      org.clusterLockedId = null;
+      let insertIdx = M;
+      for (let i = 0; i < M; i++) {
+        if (py < frames[i].top + frames[i].visibleH * 0.5) {
+          insertIdx = i;
+          break;
+        }
+      }
+      org.intent = { type: 'reorder', insertIdx, inheritClusterId: detectInheritedCluster(insertIdx), slipped: true };
+    }
+
+    function orgTick(now) {
+      if (!org.active) return;
+
+      org.zoom += (org.targetZoom - org.zoom) * 0.24;
+      if (Math.abs(org.targetZoom - org.zoom) < 0.002) org.zoom = org.targetZoom;
+
+      computeIntent(now);
+
+      const M = org.remaining.length;
+      const trackH = org.H - org.padTop - org.padBottom;
+      const z = org.zoom;
+
+      // 左侧卡堆宽：全局 226px → 局部 304px（右侧留一点点余量让插入纸片从右边切进来特别有层次！）
+      const colWidth = lerp(Math.min(226, org.W * 0.58), Math.min(302, org.W * 0.77), z);
+
+      // ========== 1. 静态稳定步距计算（绝无虚线占位符顶跑下方卡片！） ==========
+      const lastProjG = CARD_H * Math.cos(state.tiltGlobalDeg * Math.PI / 180) + 8;
+      const availForStepsG = Math.max(80, trackH - lastProjG);
+
+      const clusterBreaks = [];
+      let breakCount = 0;
+      for (let i = 0; i < M - 1; i++) {
+        const same = org.remaining[i].clusterId && org.remaining[i].clusterId === org.remaining[i + 1].clusterId;
+        clusterBreaks.push(!same);
+        if (!same) breakCount++;
+      }
+      const breakBonusG = M > 18 ? 6 : 10;
+      const baseStepG = M > 1 ? clamp((availForStepsG - breakCount * breakBonusG) / (M - 1), 15, 52) : 52;
+
+      const rawStepsG = [];
+      let sumStepsG = 0;
+      for (let i = 0; i < M - 1; i++) {
+        const dist = Math.abs(i - org.focusIdx);
+        const peekBoost = baseStepG < 32 ? Math.max(0, 1 - dist / 1.8) * (34 - baseStepG) : 0;
+        const s = baseStepG + (clusterBreaks[i] ? breakBonusG : 0) + peekBoost;
+        rawStepsG.push(s);
+        sumStepsG += s;
+      }
+      const fitG = sumStepsG > availForStepsG ? availForStepsG / Math.max(1, sumStepsG) : 1;
+
+      const steps = [];
+      for (let i = 0; i < M - 1; i++) {
+        const d = i - org.focusIdx;
+        const same = !clusterBreaks[i];
+        const stepG = rawStepsG[i] * fitG;
+
+        // 局部态步距（固定稳定！不因插入位置加 48px 占位！）
+        // 同簇轻叠 74px（更亲密），跨簇 88px（留 4px 呼吸缝）；远端收拢为 24~30px 卡眉叠沿
+        let stepL;
+        if (d >= -1.6 && d <= 1.4) {
+          stepL = same ? 74 : 88;
+        } else if (d > 1.4) {
+          stepL = lerp(same ? 74 : 88, same ? 22 : 30, smoothstep((d - 1.4) / 1.5));
+        } else {
+          stepL = lerp(same ? 74 : 88, same ? 22 : 30, smoothstep((-d - 1.6) / 1.5));
+        }
+        steps.push(lerp(stepG, stepL, z));
+      }
+
+      // ========== 2. 累计自然坐标 & 锚点无跳变对齐 ==========
+      const rawTops = [];
+      const rawCenters = [];
+      let cursor = 0;
+      for (let i = 0; i < M; i++) {
+        rawTops.push(cursor);
+        const visH = i < M - 1 ? Math.min(CARD_H, steps[i]) : CARD_H;
+        rawCenters.push(cursor + Math.max(16, visH) * 0.5);
+        if (i < M - 1) cursor += steps[i];
+      }
+      const totalH = cursor + (M > 0 ? CARD_H : 0);
+
+      const fLo = clamp(Math.floor(org.focusIdx), 0, Math.max(0, M - 1));
+      const fHi = clamp(Math.ceil(org.focusIdx), 0, Math.max(0, M - 1));
+      const fFrac = clamp(org.focusIdx - fLo, 0, 1);
+      const rawFocusY = M > 0 ? lerp(rawCenters[fLo], rawCenters[fHi], fFrac) : 0;
+
+      const offsetGlobal = org.padTop + Math.max(0, (trackH - totalH) * 0.5);
+      let offsetLocal = offsetGlobal;
+      if (totalH > trackH) {
+        const minOff = org.padTop + trackH - totalH;
+        const maxOff = org.padTop;
+        offsetLocal = clamp(org.anchorScreenY - rawFocusY, minOff, maxOff);
+      }
+      const offsetY = lerp(offsetGlobal, offsetLocal, z);
+
+      // 当前是否处于「物理夹层插纸」态，以及夹缝正下方的前卡索引 pocketFrontIdx
+      const isSlipped = org.intent?.type === 'reorder' && org.intent.slipped && z >= 0.62;
+      const insertIdx = org.intent?.type === 'reorder' ? org.intent.insertIdx : -1;
+      const pocketFrontIdx = (isSlipped && insertIdx < M) ? insertIdx : -1;
+
+      // ========== 3. 渲染左侧每张纸卡（轻度上宽下窄 + 前卡微掀开口） ==========
+      const focusRound = clamp(Math.round(org.focusIdx), 0, Math.max(0, M - 1));
+      org.renderedFrames = [];
+
+      for (let i = 0; i < M; i++) {
+        const m = org.remaining[i];
+        const wrap = org.nodes[i];
+        const sheet = wrap.firstElementChild;
+        const baseTop = offsetY + rawTops[i];
+
+        // 前卡微掀平滑过渡（原地微掀开口，只呼吸 5px 绝不顶跑列表）
+        const targetOpen = (i === pocketFrontIdx && state.pocketLift) ? 1 : 0;
+        org.pocketOpenAnim[i] += (targetOpen - org.pocketOpenAnim[i]) * 0.25;
+        const openT = org.pocketOpenAnim[i];
+
+        const top = baseTop + openT * 5;
+        const visibleH = i < M - 1 ? Math.min(CARD_H, Math.max(15, steps[i])) : CARD_H;
+        org.renderedFrames.push({ top: baseTop, visibleH });
+
+        const visible = top + CARD_H > -30 && top < org.H + 30;
+        wrap.style.display = visible ? 'block' : 'none';
+        if (!visible) continue;
+
+        const d = i - org.focusIdx;
+        const absD = Math.abs(d);
+        const isClusterTarget = org.intent?.type === 'cluster' && org.intent.targetIdx === i;
+        const isFocusGlobal = z < 0.45 && i === focusRound;
+
+        // 全程保持 X 轴轻度上宽下窄（不拍回 0°！除非用户切 0° 正平对照）
+        const baseTiltG = state.tiltGlobalDeg;
+        const baseTiltL = state.tiltLocalDeg;
+        // 远端卡略微增加倾角强化文件夹景深，前卡插纸时原地微掀 +7° 打开纸口！
+        const farExtraL = absD > 1.6 ? Math.min(18, (absD - 1.6) * 5.5) : 0;
+        const focusLiftG = Math.max(0, 1 - absD / 2.0);
+        const tiltG = lerp(baseTiltG, Math.max(0, baseTiltG - 8), focusLiftG);
+        const tiltL = baseTiltL + farExtraL + openT * (baseTiltL > 0 ? 7.5 : 5);
+        const finalTilt = lerp(tiltG, tiltL, z);
+
+        // 宽度微幅景深层次（与首页 CardStackLayout 同源）
+        const scaleG = lerp(0.95 - Math.min(0.04, absD * 0.003), 1.0, focusLiftG);
+        const scaleL = isClusterTarget ? 1.015 : (absD > 1.6 ? Math.max(0.89, 1 - (absD - 1.6) * 0.032) : 1.0);
+        const finalScaleX = lerp(scaleG, scaleL, z);
+
+        const shadeG = lerp(0.07 + Math.min(0.04, absD * 0.003), 0, focusLiftG);
+        const shadeL = isClusterTarget ? 0 : (absD > 1.6 ? Math.min(0.11, (absD - 1.6) * 0.03) : 0);
+        const finalShade = lerp(shadeG, shadeL, z);
+
+        // 偶数 z-index（10, 20, 30...）为插纸夹层预留中间槽位！
+        wrap.style.zIndex = String((i + 1) * 10);
+        wrap.style.width = `${colWidth.toFixed(1)}px`;
+        const pullOutX = isFocusGlobal ? 10 * (1 - z * 2) : 0;
+        wrap.style.transform = `translate3d(${pullOutX.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+
+        sheet.style.transform = `perspective(540px) scaleX(${finalScaleX.toFixed(4)}) rotateX(${finalTilt.toFixed(2)}deg)`;
+        sheet.classList.toggle('is-pocket-front', i === pocketFrontIdx);
+        sheet.classList.toggle('is-focus-global', isFocusGlobal);
+        sheet.classList.toggle('is-cluster-target', isClusterTarget);
+
+        const cInfo = isClusterTarget ? roleInfo(org.intent.previewRole) : clusterInfo(m.clusterId);
+        const barEl = sheet.children[0];
+        const shadeEl = sheet.children[1];
+        const descEl = sheet.children[3];
+        const metaEl = sheet.children[4];
+
+        barEl.style.background = cInfo ? cInfo.color : 'transparent';
+        sheet.style.backgroundColor = isClusterTarget ? cInfo.tint : '';
+        shadeEl.style.opacity = (isFocusGlobal || isClusterTarget ? 0 : finalShade).toFixed(3);
+
+        const bodyAlpha = isClusterTarget ? 1 : smoothstep((visibleH - 34) / 28);
+        descEl.style.opacity = (m.desc ? bodyAlpha : 0).toFixed(2);
+        metaEl.style.opacity = (isClusterTarget ? 1 : bodyAlpha).toFixed(2);
+        metaEl.textContent = isClusterTarget ? '松手加入关联' : m.meta;
+      }
+
+      // ========== 4. 渲染被拖纸卡：核心物理切换「右侧拎在手里」↔「钻进夹层插纸」↔「浮贴正面成簇」 ==========
+      let targetDragX, targetDragY, targetDragW, dragZIndex, dragTilt;
+
+      if (isSlipped && M > 0) {
+        // ★ 物理夹层插纸态 ★
+        // 层级直接切入 insertIdx - 1 与 insertIdx 之间！
+        // 下半截真实钻到卡片 insertIdx 的宽顶边背后被压住！
+        dragZIndex = insertIdx * 10 + 5;
+        // 宽度随左推深入平滑舒展，X 坐标从右侧真实“滑进”卡堆（略微右错 26~56px 露出正在推进的纸边）
+        const pushDepth = smoothstep((org.xLocal + 28 - org.fingerX) / (org.xLocal * 0.72));
+        targetDragW = lerp(188, colWidth - 16, pushDepth);
+        targetDragX = lerp(16 + colWidth - targetDragW + 52, 16 + 22, pushDepth);
+
+        // Y 坐标精准对准夹缝：让浮卡上半截 35px（标题）稳稳露在前卡顶边之上，下半截 35px 扎进前卡背后！
+        if (insertIdx < M) {
+          targetDragY = org.renderedFrames[insertIdx].top - 35;
+        } else {
+          // 插在最后一张卡片之后（最前端）
+          targetDragY = org.renderedFrames[M - 1].top + 42;
+        }
+        targetDragY = clamp(targetDragY, 4, org.H - DRAG_H - 6);
+        dragTilt = state.tiltLocalDeg;
+      } else if (org.intent?.type === 'cluster') {
+        // ★ 贴面悬停成簇态 ★
+        // 浮回最顶层，完整压贴在目标卡正面之上，绝不钻进夹层！
+        dragZIndex = 999;
+        targetDragW = 166;
+        const tf = org.renderedFrames[org.intent.targetIdx];
+        targetDragX = clamp(org.fingerX - targetDragW * 0.35, 16 + colWidth - targetDragW + 18, org.W - targetDragW - 10);
+        targetDragY = tf ? clamp(tf.top + 10, 8, org.H - DRAG_H - 12) : clamp(org.fingerY - 40, 8, org.H - DRAG_H - 12);
+        dragTilt = state.tiltLocalDeg * 0.6;
+      } else {
+        // ★ 右侧拎在手里（全局寻位 / 过渡态）★
+        dragZIndex = 999;
+        targetDragW = 148;
+        targetDragX = clamp(org.fingerX - targetDragW * 0.42, 16, org.W - targetDragW - 10);
+        targetDragY = clamp(org.fingerY - DRAG_H * 0.75, 8, org.H - DRAG_H - 12);
+        dragTilt = lerp(state.tiltLocalDeg * 0.4, state.tiltLocalDeg, z);
+      }
+
+      // 顺滑插值跟随（插纸时温柔对齐缝隙，毫无生硬跳闪）
+      org.dragX += (targetDragX - org.dragX) * 0.32;
+      org.dragY += (targetDragY - org.dragY) * 0.32;
+      org.dragW += (targetDragW - org.dragW) * 0.28;
+
+      dom.dragSheetWrap.style.zIndex = String(dragZIndex);
+      dom.dragSheetWrap.style.width = `${org.dragW.toFixed(1)}px`;
+      dom.dragSheetWrap.style.transform = `translate3d(${org.dragX.toFixed(1)}px, ${org.dragY.toFixed(1)}px, 0)`;
+
+      dom.dragSheet.style.transform = `perspective(540px) rotateX(${dragTilt.toFixed(2)}deg)`;
+      dom.dragSheet.classList.toggle('is-slipped', isSlipped);
+      dom.dragSheet.classList.toggle('status-cluster', org.intent?.type === 'cluster');
+
+      if (org.intent?.type === 'cluster') {
+        dom.dragBadge.textContent = '成簇';
+        dom.dragStatus.textContent = `贴合「${org.intent.targetTitle}」关联`;
+        dom.dwellBar.style.transform = 'scaleX(1)';
+        dom.dwellBar.style.background = roleInfo(org.intent.previewRole).color;
+      } else if (org.intent?.type === 'cancel') {
+        dom.dragBadge.textContent = '全局';
+        dom.dragStatus.textContent = '左推入缝 · 松手取消';
+        dom.dwellBar.style.transform = 'scaleX(0)';
+      } else if (isSlipped) {
+        dom.dragBadge.textContent = `#${insertIdx + 1}`;
+        if (org.intent.hoverProgress) {
+          dom.dragStatus.textContent = '停住贴面即可成簇…';
+          dom.dwellBar.style.transform = `scaleX(${org.intent.hoverProgress.toFixed(2)})`;
+          dom.dwellBar.style.background = 'var(--paper-ink)';
+        } else {
+          dom.dragStatus.textContent = org.intent.inheritClusterId ? '插入此处（保持同簇）' : '松手插入此夹层';
+          dom.dwellBar.style.transform = 'scaleX(0)';
+        }
+      } else {
+        dom.dragBadge.textContent = '寻位';
+        dom.dragStatus.textContent = '向左推入夹缝';
+        dom.dwellBar.style.transform = 'scaleX(0)';
+      }
+
+      // 毛细连线：仅在右侧全局寻位时显示；一旦推入左侧插纸/贴面立刻隐去，让物理遮挡直接说话
+      const focusFrame = org.renderedFrames[focusRound];
+      const tetherTargetX = 16 + colWidth + (z < 0.45 ? 10 * (1 - z * 2) : 0);
+      const tetherTargetY = focusFrame ? focusFrame.top + 14 : offsetY + rawFocusY;
+      if (!isSlipped && org.intent?.type !== 'cluster' && org.dragX - tetherTargetX > 8) {
+        dom.tetherLine.setAttribute('x1', String(tetherTargetX.toFixed(1)));
+        dom.tetherLine.setAttribute('y1', String(tetherTargetY.toFixed(1)));
+        dom.tetherLine.setAttribute('x2', String(org.dragX.toFixed(1)));
+        dom.tetherLine.setAttribute('y2', String((org.dragY + DRAG_H * 0.45).toFixed(1)));
+        dom.tetherLine.setAttribute('opacity', '0.9');
+        dom.tetherDot.setAttribute('cx', String(tetherTargetX.toFixed(1)));
+        dom.tetherDot.setAttribute('cy', String(tetherTargetY.toFixed(1)));
+        dom.tetherDot.setAttribute('opacity', '1');
+      } else {
+        dom.tetherLine.setAttribute('opacity', '0');
+        dom.tetherDot.setAttribute('opacity', '0');
+      }
+
+      // 触觉反馈
+      const hKey = org.intent?.type === 'cluster'
+        ? 'C:' + org.intent.targetId
+        : org.intent?.type === 'reorder'
+          ? 'R:' + org.intent.insertIdx
+          : 'G:' + focusRound;
+      if (hKey !== org.lastHapticKey) {
+        org.lastHapticKey = hKey;
+        if (z < 0.5 || isSlipped) vibrate(6);
+      }
+
+      // 顶部状态与右侧遥测
+      dom.scaleRail.style.opacity = String(clamp(1.15 - z * 1.15, 0.10, 1).toFixed(2));
+      const zoneLabel = org.targetZoom < 0.16 ? '全局层叠寻位' : (org.targetZoom < 0.78 ? '推近展开（锁锚点）' : '局部物理插纸');
+      dom.bannerMode.textContent = zoneLabel;
+      dom.bannerHint.textContent = org.targetZoom < 0.16
+        ? '上下划寻位 · 向左推入夹缝'
+        : (org.intent?.type === 'cluster' ? '浮贴正面 · 松手建立关联' : '已插入夹层 · 停卡中可成簇');
+
+      dom.telZone.textContent = zoneLabel;
+      dom.telZoom.textContent = z.toFixed(2);
+      dom.zoomMeterFill.style.width = `${Math.round(z * 100)}%`;
+      dom.telPose.textContent = isSlipped
+        ? `夹层遮挡 (z=${dragZIndex})`
+        : (org.intent?.type === 'cluster' ? '浮贴正面 (z=999)' : '拎在右侧 (z=999)');
+      dom.telIntent.textContent = org.intent?.type === 'cluster'
+        ? `成簇 → ${org.intent.targetTitle}`
+        : org.intent?.type === 'cancel'
+          ? '全局区（松手取消）'
+          : `插纸 → 第 ${(org.intent?.insertIdx ?? 0) + 1} 位`;
+
+      org.rafId = requestAnimationFrame(orgTick);
+    }
+
+    function finishOrganize(cancelled = false) {
+      if (!org.active) return;
+      org.active = false;
+      cancelAnimationFrame(org.rafId);
+
+      const src = org.sourceMatter;
+      const intent = cancelled ? { type: 'cancel' } : org.intent;
+
+      dom.phone.classList.remove('is-organizing');
+      dom.dragSheetWrap.style.display = 'none';
+      dom.tetherLine.setAttribute('opacity', '0');
+      dom.tetherDot.setAttribute('opacity', '0');
+      dom.telZone.textContent = '浏览态';
+      dom.telPose.textContent = '—';
+      dom.telIntent.textContent = '—';
+
+      if (!intent || intent.type === 'cancel') {
+        showToast('已取消移动，回到原位', false);
+        renderBrowseDeck();
+        return;
+      }
+
+      state.undoSnapshot = takeSnapshot();
+
+      if (intent.type === 'cluster') {
+        const targetIdx = org.remaining.findIndex(m => m.id === intent.targetId);
+        if (targetIdx >= 0) {
+          const target = org.remaining[targetIdx];
+          let cid = target.clusterId;
+          if (!cid) {
+            cid = 'c' + (++state.nextClusterId);
+            state.clusters.set(cid, previewClusterRoleFor(target));
+            target.clusterId = cid;
+          }
+          src.clusterId = cid;
+          const nextList = org.remaining.slice();
+          nextList.splice(targetIdx + 1, 0, src);
+          state.matters = nextList;
+          cleanupSingletonClusters();
+          renderBrowseDeck();
+          focusAndScrollToCard(src.id);
+          showToast(`已与「${target.title}」建立弱关联并聚拢`, true);
+          return;
+        }
+      }
+
+      if (intent.type === 'reorder') {
+        const insertIdx = clamp(intent.insertIdx, 0, org.remaining.length);
+        const hadCluster = src.clusterId;
+        src.clusterId = intent.inheritClusterId || null;
+
+        const nextList = org.remaining.slice();
+        nextList.splice(insertIdx, 0, src);
+        state.matters = nextList;
+        cleanupSingletonClusters();
+        renderBrowseDeck();
+        focusAndScrollToCard(src.id);
+
+        if (hadCluster && !src.clusterId) {
+          showToast(`已插入第 ${insertIdx + 1} 位，并自动移出原关联`, true);
+        } else if (!hadCluster && src.clusterId) {
+          showToast(`已插入第 ${insertIdx + 1} 位，并加入相邻关联`, true);
+        } else {
+          showToast(`已将「${src.title}」插入第 ${insertIdx + 1} 位`, true);
+        }
+      }
+    }
+
+    function stopBrowseScrollAnim() {
+      if (state.scrollAnimRaf) {
+        cancelAnimationFrame(state.scrollAnimRaf);
+        state.scrollAnimRaf = 0;
+      }
+    }
+
+    function animateDeckOffsetTo(targetOffset, durationMs = 300) {
+      stopBrowseScrollAnim();
+      const startOffset = state.deckOffset;
+      const delta = targetOffset - startOffset;
+      if (Math.abs(delta) < 1) {
+        state.deckOffset = targetOffset;
+        renderBrowseDeck();
+        return;
+      }
+      const startAt = performance.now();
+      const step = (now) => {
+        const t = clamp((now - startAt) / durationMs, 0, 1);
+        const eased = 1 - Math.pow(1 - t, 3);
+        state.deckOffset = startOffset + delta * eased;
+        renderBrowseDeck();
+        if (t < 1) {
+          state.scrollAnimRaf = requestAnimationFrame(step);
+        } else {
+          state.scrollAnimRaf = 0;
+        }
+      };
+      state.scrollAnimRaf = requestAnimationFrame(step);
+    }
+
+    function focusAndScrollToCard(id) {
+      const layout = computeBrowseLayout();
+      const idx = state.matters.findIndex(m => m.id === id);
+      if (idx < 0 || !layout.positions[idx]) return;
+
+      // 将移动后的卡片平滑停靠在视口中央偏上（约 30% 处），前后相邻卡同步完整可见
+      const desiredTop = Math.max(48, Math.round(layout.usable * 0.28));
+      const targetOffset = clamp(layout.positions[idx].top - desiredTop, 0, layout.limit);
+
+      // 墨纸轻聚焦反馈（约 950ms 后柔和褪回纸面）
+      clearTimeout(state.settledTimer);
+      state.settledId = id;
+      renderBrowseDeck();
+      animateDeckOffsetTo(targetOffset, 320);
+
+      state.settledTimer = setTimeout(() => {
+        state.settledId = null;
+        renderBrowseDeck();
+      }, 950);
+    }
+
+    // ==================== 手势仲裁 ====================
+    const gesture = {
+      pointerId: null, mode: 'idle',
+      startX: 0, startY: 0, lastY: 0,
+      cardId: null, cardEl: null, actionWidth: 0, baseSwipeX: 0, holdTimer: null,
+    };
+    function clearHoldTimer() { if (gesture.holdTimer) { clearTimeout(gesture.holdTimer); gesture.holdTimer = null; } }
+
+    dom.stage.addEventListener('pointerdown', (e) => {
+      stopBrowseScrollAnim();
+      if (e.target.closest('.swipe-btn')) return;
+      const cardEl = e.target.closest('.matter-card');
+      gesture.pointerId = e.pointerId;
+      gesture.mode = 'pending';
+      gesture.startX = e.clientX;
+      gesture.startY = e.clientY;
+      gesture.lastY = e.clientY;
+      gesture.cardId = cardEl ? cardEl.dataset.cardId : null;
+      gesture.cardEl = cardEl;
+
+      if (cardEl) {
+        const m = state.matters.find(x => x.id === gesture.cardId);
+        gesture.actionWidth = m?.clusterId ? 204 : 136;
+        gesture.baseSwipeX = state.swipedId === gesture.cardId ? -gesture.actionWidth : 0;
+      }
+      if (state.swipedId && state.swipedId !== gesture.cardId) {
+        state.swipedId = null;
+        state.armedDeleteId = null;
+        renderBrowseDeck();
+      }
+      try { dom.stage.setPointerCapture(e.pointerId); } catch {}
+      clearHoldTimer();
+      if (gesture.cardId) {
+        const delay = state.holdMs === 0 ? 75 : state.holdMs;
+        gesture.holdTimer = setTimeout(() => {
+          if (gesture.mode === 'pending' && gesture.cardId) {
+            gesture.mode = 'organize';
+            startOrganize(gesture.cardId, gesture.startX, gesture.startY, gesture.pointerId);
+          }
+        }, delay);
+      }
+    });
+
+    dom.stage.addEventListener('pointermove', (e) => {
+      if (gesture.pointerId !== e.pointerId) return;
+      if (gesture.mode === 'organize') { updateOrganizePointer(e.clientX, e.clientY); return; }
+
+      const dx = e.clientX - gesture.startX;
+      const dy = e.clientY - gesture.startY;
+      if (gesture.mode === 'pending') {
+        if (Math.hypot(dx, dy) < 8) return;
+        clearHoldTimer();
+        if (gesture.cardEl && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          gesture.mode = 'swipeX';
+          gesture.cardEl.classList.add('swiping');
+        } else {
+          if (state.swipedId) { state.swipedId = null; state.armedDeleteId = null; renderBrowseDeck(); }
+          gesture.mode = 'panY';
+        }
+      }
+      if (gesture.mode === 'panY') {
+        const step = gesture.lastY - e.clientY;
+        gesture.lastY = e.clientY;
+        state.deckOffset = clamp(state.deckOffset + step, 0, state.deckLimit);
+        renderBrowseDeck();
+      } else if (gesture.mode === 'swipeX' && gesture.cardEl) {
+        const nextX = clamp(gesture.baseSwipeX + dx, -gesture.actionWidth - 16, 10);
+        gesture.cardEl.style.transform = `translateX(${nextX}px)`;
+      }
+    });
+
+    function endPointer(e, cancelled = false) {
+      if (gesture.pointerId !== e.pointerId) return;
+      clearHoldTimer();
+      if (gesture.mode === 'organize') {
+        finishOrganize(cancelled);
+      } else if (gesture.mode === 'swipeX' && gesture.cardEl) {
+        gesture.cardEl.classList.remove('swiping');
+        const finalX = gesture.baseSwipeX + (e.clientX - gesture.startX);
+        if (finalX < -gesture.actionWidth * 0.42) state.swipedId = gesture.cardId;
+        else { state.swipedId = null; state.armedDeleteId = null; }
+        renderBrowseDeck();
+      } else if (gesture.mode === 'pending' && gesture.cardId && !cancelled) {
+        if (state.swipedId === gesture.cardId) {
+          state.swipedId = null; state.armedDeleteId = null; renderBrowseDeck();
+        } else {
+          const m = state.matters.find(x => x.id === gesture.cardId);
+          if (m) showToast(`点击「${m.title}」将进入事项详情页`, false);
+        }
+      }
+      gesture.pointerId = null; gesture.mode = 'idle'; gesture.cardId = null; gesture.cardEl = null;
+    }
+
+    dom.stage.addEventListener('pointerup', (e) => endPointer(e, false));
+    dom.stage.addEventListener('pointercancel', (e) => endPointer(e, true));
+    dom.stage.addEventListener('wheel', (e) => {
+      if (org.active) return;
+      stopBrowseScrollAnim();
+      e.preventDefault();
+      state.deckOffset = clamp(state.deckOffset + e.deltaY * 0.7, 0, state.deckLimit);
+      renderBrowseDeck();
+    }, { passive: false });
+
+    dom.browseLayer.addEventListener('click', (e) => {
+      const btn = e.target.closest('.swipe-btn');
+      if (!btn) return;
+      const act = btn.dataset.act, id = btn.dataset.id;
+      const m = state.matters.find(x => x.id === id);
+      if (!m) return;
+      if (act === 'detach') {
+        state.undoSnapshot = takeSnapshot();
+        m.clusterId = null; cleanupSingletonClusters(); state.swipedId = null;
+        renderBrowseDeck(); showToast(`已将「${m.title}」移出弱关联`, true);
+      } else if (act === 'archive') {
+        state.undoSnapshot = takeSnapshot();
+        state.matters = state.matters.filter(x => x.id !== id); cleanupSingletonClusters(); state.swipedId = null;
+        renderBrowseDeck(); showToast(`已归档「${m.title}」`, true);
+      } else if (act === 'delete') {
+        if (state.armedDeleteId !== id) {
+          state.armedDeleteId = id; renderBrowseDeck();
+          showToast(`再次点击「确认删除」以移除「${m.title}」`, false);
+        } else {
+          state.undoSnapshot = takeSnapshot();
+          state.matters = state.matters.filter(x => x.id !== id); cleanupSingletonClusters();
+          state.swipedId = null; state.armedDeleteId = null;
+          renderBrowseDeck(); showToast(`已删除「${m.title}」`, true);
+        }
+      }
+    });
+
+    // ==================== 面板与按钮事件 ====================
+    function toggleSheet(open) {
+      dom.labPanel.classList.toggle('sheet-open', open);
+      dom.sheetBackdrop.classList.toggle('sheet-open', open);
+    }
+    document.getElementById('btnParamsMobile').addEventListener('click', () => {
+      toggleSheet(!dom.labPanel.classList.contains('sheet-open'));
+    });
+    document.getElementById('btnCloseSheet').addEventListener('click', () => toggleSheet(false));
+    dom.sheetBackdrop.addEventListener('click', () => toggleSheet(false));
+
+    dom.toastUndo.addEventListener('click', () => {
+      if (!state.undoSnapshot) return;
+      const snap = state.undoSnapshot; state.undoSnapshot = null;
+      restoreSnapshot(snap); showToast('已撤销上一次操作', false);
+    });
+
+    function setTheme(theme) {
+      state.theme = theme;
+      document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : '';
+      document.querySelectorAll('#themePreset .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.theme === theme));
+    }
+    document.getElementById('btnThemeQuick').addEventListener('click', () => setTheme(state.theme === 'dark' ? 'light' : 'dark'));
+    document.getElementById('btnResetQuick').addEventListener('click', () => { loadSeed(state.countPreset); showToast('已重置示例卡片', false); });
+    document.getElementById('btnAddQuick').addEventListener('click', () => {
+      state.undoSnapshot = takeSnapshot();
+      const id = 'm' + (++state.nextId);
+      state.matters.unshift({
+        id, title: `新事项 ${state.nextId - 100}`, kpi: '刚刚',
+        desc: '长按向右拉看全局，向左推真实插进夹层', meta: '刚刚创建', clusterId: null,
+      });
+      state.deckOffset = 0; renderBrowseDeck(); showToast('已添加 1 张新事项卡到顶部', true);
+    });
+    document.getElementById('dockCards').addEventListener('click', () => { animateDeckOffsetTo(0, 260); });
+
+    document.getElementById('tiltPreset').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn'); if (!btn) return;
+      document.querySelectorAll('#tiltPreset .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.tiltLocalDeg = Number(btn.dataset.local);
+      state.tiltGlobalDeg = Number(btn.dataset.global);
+    });
+    document.getElementById('countPreset').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn'); if (!btn) return;
+      document.querySelectorAll('#countPreset .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      loadSeed(Number(btn.dataset.count));
+    });
+    document.getElementById('themePreset').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn'); if (!btn) return;
+      setTheme(btn.dataset.theme);
+    });
+    document.getElementById('holdPreset').addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn'); if (!btn) return;
+      document.querySelectorAll('#holdPreset .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.holdMs = Number(btn.dataset.hold);
+    });
+
+    function bindSwitch(id, prop) {
+      document.getElementById(id).addEventListener('click', (e) => {
+        state[prop] = !state[prop];
+        e.currentTarget.classList.toggle('on', state[prop]);
+        e.currentTarget.setAttribute('aria-checked', String(state[prop]));
+      });
+    }
+    bindSwitch('swPocketLift', 'pocketLift');
+    bindSwitch('swAnchorLock', 'anchorLock');
+    bindSwitch('swSafeCancel', 'safeCancel');
+
+    const dwellRange = document.getElementById('dwellRange');
+    const dwellVal = document.getElementById('dwellVal');
+    dwellRange.addEventListener('input', () => {
+      state.dwellMs = Number(dwellRange.value);
+      dwellVal.textContent = `${state.dwellMs} ms`;
+    });
+
+    window.addEventListener('resize', () => { if (!org.active) renderBrowseDeck(); });
+    initWeekStrip();
+    loadSeed(16);
+  })();
+  </script>
+</body>
+</html>

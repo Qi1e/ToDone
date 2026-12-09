@@ -20,7 +20,9 @@ import {
 } from './MatterSchedule';
 import { MatterDataError } from './MatterSnapshot';
 import {
+  dateModeLabel,
   dateSummary,
+  daysUntil,
   effectiveDayCountMode,
   effectiveSpan,
   isToday,
@@ -58,6 +60,25 @@ import {
   ProgressConfig,
   TagConfig
 } from '../model/Types';
+
+export type MatterClusterAction = 'joined' | 'detached' | 'kept' | 'none';
+
+export interface MatterPlacementOutcome {
+  movedId: string;
+  insertIndex: number;
+  clusterAction: MatterClusterAction;
+}
+
+export interface MatterClusterBinding {
+  matterId: string;
+  clusterId?: string;
+}
+
+export interface MatterOrganizationSnapshot {
+  orderIds: string[];
+  bindings: MatterClusterBinding[];
+  clusters: Cluster[];
+}
 
 // 所有规则只作用于调用方提供的候选状态，持久化由仓库负责。
 export class MatterState {
@@ -226,6 +247,7 @@ export class MatterState {
   }
 
   deleteMatter(id: string): void {
+    const prevClusterId = this.findMatter(id)?.clusterId;
     this.state.matters = this.state.matters.filter((matter: Matter) => matter.id !== id);
     this.state.eventRecords = this.state.eventRecords.filter((entry: EventRecordEntry) => entry.matterId !== id);
     this.state.counterEntries = this.state.counterEntries.filter((entry: CounterEntry) => entry.matterId !== id);
@@ -236,6 +258,7 @@ export class MatterState {
       this.state.singleCardMatterId = '';
     }
     this.state.summaryCardMatterIds = this.state.summaryCardMatterIds.filter((matterId: string) => matterId !== id);
+    this.cleanupSingletonCluster(prevClusterId);
     this.removeEmptyClusters();
     this.reindexMatters();
   }
@@ -329,9 +352,178 @@ export class MatterState {
     if (!matter) {
       return;
     }
+    const prevClusterId = matter.clusterId;
     matter.clusterId = undefined;
     matter.updatedAt = Date.now();
+    this.cleanupSingletonCluster(prevClusterId);
     this.removeEmptyClusters();
+  }
+
+  placeMatterAt(id: string, insertIndex: number): MatterPlacementOutcome {
+    const ordered = this.allMatters();
+    const matter = ordered.find((item: Matter) => item.id === id);
+    if (!matter) {
+      return { movedId: id, insertIndex: 0, clusterAction: 'none' };
+    }
+    const remaining = ordered.filter((item: Matter) => item.id !== id);
+    const boundedIndex = Math.max(0, Math.min(remaining.length, insertIndex));
+    const prev = boundedIndex > 0 ? remaining[boundedIndex - 1] : undefined;
+    const next = boundedIndex < remaining.length ? remaining[boundedIndex] : undefined;
+    const prevClusterId = matter.clusterId;
+    let nextClusterId: string | undefined = undefined;
+    let clusterAction: MatterClusterAction = 'none';
+
+    if (prev?.clusterId && prev.clusterId === next?.clusterId) {
+      nextClusterId = prev.clusterId;
+      clusterAction = prevClusterId === nextClusterId ? 'kept' : 'joined';
+    } else if (prevClusterId && (prev?.clusterId === prevClusterId || next?.clusterId === prevClusterId)) {
+      nextClusterId = prevClusterId;
+      clusterAction = 'kept';
+    } else {
+      nextClusterId = undefined;
+      clusterAction = prevClusterId ? 'detached' : 'none';
+    }
+
+    const now = Date.now();
+    matter.clusterId = nextClusterId;
+    matter.archived = false;
+    matter.updatedAt = now;
+
+    remaining.splice(boundedIndex, 0, matter);
+    remaining.forEach((item: Matter, index: number) => {
+      item.orderIndex = index;
+    });
+    this.state.matters = remaining;
+
+    if (prevClusterId && prevClusterId !== nextClusterId) {
+      this.cleanupSingletonCluster(prevClusterId);
+    }
+    this.removeEmptyClusters();
+    return { movedId: id, insertIndex: boundedIndex, clusterAction };
+  }
+
+  attachToCluster(sourceId: string, targetId: string): boolean {
+    const ordered = this.allMatters();
+    const source = ordered.find((item: Matter) => item.id === sourceId);
+    const target = ordered.find((item: Matter) => item.id === targetId);
+    if (!source || !target || source.id === target.id) {
+      return false;
+    }
+
+    const now = Date.now();
+    const prevSourceClusterId = source.clusterId;
+    let targetClusterId = target.clusterId;
+    if (!targetClusterId) {
+      targetClusterId = this.createDistinctCluster().id;
+      target.clusterId = targetClusterId;
+    }
+    source.clusterId = targetClusterId;
+    source.archived = false;
+    target.archived = false;
+    source.updatedAt = now;
+    target.updatedAt = now;
+
+    const remaining = ordered.filter((item: Matter) => item.id !== source.id);
+    const targetIndex = remaining.findIndex((item: Matter) => item.id === target.id);
+    const insertAt = targetIndex >= 0 ? targetIndex + 1 : remaining.length;
+    remaining.splice(insertAt, 0, source);
+    remaining.forEach((item: Matter, index: number) => {
+      item.orderIndex = index;
+    });
+    this.state.matters = remaining;
+
+    if (prevSourceClusterId && prevSourceClusterId !== targetClusterId) {
+      this.cleanupSingletonCluster(prevSourceClusterId);
+    }
+    this.removeEmptyClusters();
+    return true;
+  }
+
+  captureOrganizationSnapshot(): MatterOrganizationSnapshot {
+    const ordered = this.allMatters();
+    const orderIds: string[] = [];
+    const bindings: MatterClusterBinding[] = [];
+    ordered.forEach((matter: Matter) => {
+      orderIds.push(matter.id);
+      bindings.push({ matterId: matter.id, clusterId: matter.clusterId });
+    });
+    const clusters: Cluster[] = this.state.clusters.map((cluster: Cluster): Cluster => {
+      return {
+        id: cluster.id,
+        color: cluster.color,
+        createdAt: cluster.createdAt,
+        updatedAt: cluster.updatedAt
+      };
+    });
+    return { orderIds, bindings, clusters };
+  }
+
+  restoreOrganizationSnapshot(snapshot: MatterOrganizationSnapshot): void {
+    const now = Date.now();
+    const existingById: Map<string, Matter> = new Map<string, Matter>();
+    this.allMatters().forEach((matter: Matter) => {
+      existingById.set(matter.id, matter);
+    });
+    const bindingById: Map<string, string | undefined> = new Map<string, string | undefined>();
+    snapshot.bindings.forEach((binding: MatterClusterBinding) => {
+      bindingById.set(binding.matterId, binding.clusterId);
+    });
+
+    const restoredOrder: Matter[] = [];
+    const placedIds: Set<string> = new Set<string>();
+    snapshot.orderIds.forEach((id: string) => {
+      const matter = existingById.get(id);
+      if (matter) {
+        matter.clusterId = bindingById.get(id);
+        matter.updatedAt = now;
+        restoredOrder.push(matter);
+        placedIds.add(id);
+      }
+    });
+    this.allMatters().forEach((matter: Matter) => {
+      if (!placedIds.has(matter.id)) {
+        restoredOrder.push(matter);
+      }
+    });
+    restoredOrder.forEach((matter: Matter, index: number) => {
+      matter.orderIndex = index;
+    });
+    this.state.matters = restoredOrder;
+
+    const mergedClusters: Cluster[] = [];
+    const clusterIds: Set<string> = new Set<string>();
+    snapshot.clusters.forEach((cluster: Cluster) => {
+      if (!clusterIds.has(cluster.id)) {
+        mergedClusters.push({
+          id: cluster.id,
+          color: cluster.color,
+          createdAt: cluster.createdAt,
+          updatedAt: cluster.updatedAt
+        });
+        clusterIds.add(cluster.id);
+      }
+    });
+    this.state.clusters.forEach((cluster: Cluster) => {
+      if (!clusterIds.has(cluster.id)) {
+        mergedClusters.push(cluster);
+        clusterIds.add(cluster.id);
+      }
+    });
+    this.state.clusters = mergedClusters;
+    this.removeEmptyClusters();
+  }
+
+  nextUnusedClusterColor(): string {
+    const used = new Set<string>();
+    this.state.clusters.forEach((cluster: Cluster) => {
+      used.add(cluster.color);
+    });
+    for (let i = 0; i < CLUSTER_COLORS.length; i++) {
+      if (!used.has(CLUSTER_COLORS[i])) {
+        return CLUSTER_COLORS[i];
+      }
+    }
+    return CLUSTER_COLORS[this.state.clusters.length % CLUSTER_COLORS.length];
   }
 
   clusterColor(clusterId?: string): string {
@@ -353,6 +545,33 @@ export class MatterState {
     };
     this.state.clusters.push(cluster);
     return cluster;
+  }
+
+  private createDistinctCluster(): Cluster {
+    const now = Date.now();
+    const color = this.nextUnusedClusterColor();
+    const cluster: Cluster = {
+      id: createId('cluster'),
+      color,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.state.clusters.push(cluster);
+    return cluster;
+  }
+
+  private cleanupSingletonCluster(clusterId?: string): void {
+    if (!clusterId) {
+      return;
+    }
+    const members = this.state.matters.filter((matter: Matter) => matter.clusterId === clusterId);
+    if (members.length < 2) {
+      const now = Date.now();
+      members.forEach((matter: Matter) => {
+        matter.clusterId = undefined;
+        matter.updatedAt = now;
+      });
+    }
   }
 
   private removeEmptyClusters(): void {
@@ -859,6 +1078,103 @@ export class MatterState {
       return note.split('\n')[0];
     }
     return this.moduleSummary(matter);
+  }
+
+  isCardDeadlineUrgent(matter: Matter, now: number = Date.now()): boolean {
+    const deadline = this.getDeadline(matter.id);
+    if (!deadline || (deadline.mode ?? 'deadline') !== 'deadline') {
+      return false;
+    }
+    const days = daysUntil(deadline.timestamp, now);
+    const late = deadline.hasTime ? deadline.timestamp < now : days < 0;
+    return late || days === 0;
+  }
+
+  private shortDateLabel(config: DeadlineConfig, now: number): string {
+    const days = daysUntil(config.timestamp, now);
+    if (config.mode === 'elapsed') return `已过${Math.max(0, -days)}天`;
+    if (config.mode === 'countdown') {
+      if (days === 0) return '就是今天';
+      return days > 0 ? `还有${days}天` : `已过${-days}天`;
+    }
+    const late = config.hasTime ? config.timestamp < now : days < 0;
+    if (late) return '已逾期';
+    if (days === 0) return '今天截止';
+    return `剩${days}天`;
+  }
+
+  cardShortMetric(matter: Matter, now: number = Date.now()): string {
+    const deadline = this.getDeadline(matter.id);
+    if (deadline) {
+      return this.shortDateLabel(deadline, now);
+    }
+    if (this.hasModule(matter, ModuleType.EventRecord)) {
+      const todayCount = this.todayEventCount(matter.id);
+      if (todayCount > 0) return `今日${todayCount}次`;
+      const total = this.state.eventRecords.filter((entry: EventRecordEntry) => entry.matterId === matter.id).length;
+      return total > 0 ? `累计${total}次` : '记录';
+    }
+    if (this.hasModule(matter, ModuleType.Counter)) {
+      const today = this.counterToday(matter.id);
+      const total = this.counterTotal(matter.id);
+      if (today > 0) return `今日${today}`;
+      return `累计${total}`;
+    }
+    if (this.hasModule(matter, ModuleType.Checklist)) {
+      const items = this.checklistItemsFor(matter.id);
+      if (items.length > 0) {
+        return this.listSummaryText(matter.id);
+      }
+      return '列表';
+    }
+    if (this.hasModule(matter, ModuleType.Note)) {
+      return '备注';
+    }
+    return '';
+  }
+
+  cardCompactSummary(matter: Matter, now: number = Date.now()): string {
+    const parts: string[] = [];
+    const visibleModules = matter.enabledModules.filter((module: ModuleInstance) => {
+      return module.moduleType !== ModuleType.Countdown && module.moduleType !== ModuleType.Progress;
+    });
+    visibleModules.forEach((module: ModuleInstance) => {
+      if (module.moduleType === ModuleType.Deadline) {
+        const deadline = this.getDeadline(matter.id);
+        if (deadline) {
+          parts.push(dateSummary(deadline, now));
+        }
+      } else if (module.moduleType === ModuleType.EventRecord) {
+        const todayCount = this.todayEventCount(matter.id);
+        const total = this.state.eventRecords.filter((entry: EventRecordEntry) => entry.matterId === matter.id).length;
+        if (todayCount > 0) {
+          parts.push(`今日 ${todayCount} 次`);
+        } else if (total > 0) {
+          parts.push(`累计 ${total} 次`);
+        } else {
+          parts.push('记录');
+        }
+      } else if (module.moduleType === ModuleType.Counter) {
+        const today = this.counterToday(matter.id);
+        const total = this.counterTotal(matter.id);
+        if (today > 0) {
+          parts.push(`今日 ${today} · 累计 ${total}`);
+        } else {
+          parts.push(`累计 ${total}`);
+        }
+      } else if (module.moduleType === ModuleType.Checklist) {
+        const items = this.checklistItemsFor(matter.id);
+        parts.push(items.length > 0 ? this.listSummaryText(matter.id) : '列表');
+      } else if (module.moduleType === ModuleType.Note) {
+        const noteText = this.getNote(matter.id).trim();
+        if (noteText.length > 0) {
+          parts.push(noteText.length > 18 ? noteText.slice(0, 18) + '…' : noteText);
+        } else {
+          parts.push('备注');
+        }
+      }
+    });
+    return parts.length > 0 ? parts.slice(0, 3).join(' · ') : '未启用信息';
   }
 
   cardQuickActionType(matter: Matter): string {

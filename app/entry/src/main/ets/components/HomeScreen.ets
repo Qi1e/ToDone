@@ -59,6 +59,7 @@ export struct HomeScreen {
   @State tags: TimelineTag[] = [];
   @State contentHeight: number = 0;
   private deckAwayFromFront: boolean = false;
+  @State private deckOrganizing: boolean = false;
   @State private deckHomeRequest: number = 0;
   @State private calendarLevel: number = 0;
   @State private browseMonth: number = monthStart(Date.now());
@@ -587,7 +588,7 @@ export struct HomeScreen {
         this.HeaderButton(HomeGlyph.Hint, '操作提示', () => {
           this.getUIContext().getPromptAction().showToast({
             message: this.tab === HomeTab.Cards
-              ? '点日期筛选当日日程，点卡片打开事项，上下推卡片翻找。'
+              ? '点日期筛选当日日程，点卡片打开详情，左划移出关联或删除，长按拖动可缩放插纸排序或贴面成簇。'
               : '下拉日期展开月历，点便签查看或编辑事项。'
           });
         })
@@ -679,6 +680,7 @@ export struct HomeScreen {
               homeRequest: this.deckHomeRequest,
               pageHeight: this.contentHeight + HOME_HEADER_HEIGHT,
               onBrowseChange: (awayFromFront: boolean) => { this.deckAwayFromFront = awayFromFront; },
+              onOrganizeChange: (organizing: boolean) => { this.deckOrganizing = organizing; },
               onClearDateFilter: () => { this.dateFilterActive = false; },
               onFilterToday: () => {
                 this.setDayOnly(this.today);
@@ -725,7 +727,7 @@ export struct HomeScreen {
           }.width('100%').layoutWeight(1).clip(true)
           .accessibilityLevel(this.calendarLevel === 2 && this.tab !== HomeTab.Settings ? 'no-hide-descendants' : 'auto')
         }.width('100%').height('100%')
-        if (this.calendarLevel < 2 || this.tab === HomeTab.Settings) {
+        if ((this.calendarLevel < 2 || this.tab === HomeTab.Settings) && !this.deckOrganizing) {
           HomeDock({
             tab: this.tab,
             onSelect: (tab: HomeTab) => {

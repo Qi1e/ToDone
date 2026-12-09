@@ -8,7 +8,7 @@ import {
 import { MatterRepository } from '../contracts/MatterService';
 import { MatterOperation, MatterSnapshot } from '../contracts/MatterPersistence';
 import { DefaultTimelineService } from '../domain/DefaultTimelineService';
-import { MatterState } from '../domain/MatterState';
+import { MatterOrganizationSnapshot, MatterPlacementOutcome, MatterState } from '../domain/MatterState';
 import { MatterDataError, emptyMatterState } from '../domain/MatterSnapshot';
 import { TransactionalMatterRepository } from '../domain/TransactionalMatterRepository';
 import { createId } from '../model/Defaults';
@@ -280,6 +280,29 @@ export class MatterStore implements MatterRepository {
       (state: MatterState) => state.detachCluster(id), operationId);
   }
 
+  placeMatterAt(id: string, insertIndex: number, operationId?: string): Promise<MatterPlacementOutcome> {
+    return this.change('placeMatterAt', JSON.stringify([id, insertIndex]),
+      (state: MatterState) => state.placeMatterAt(id, insertIndex), operationId);
+  }
+
+  attachToCluster(sourceId: string, targetId: string, operationId?: string): Promise<boolean> {
+    return this.change('attachToCluster', JSON.stringify([sourceId, targetId]),
+      (state: MatterState) => state.attachToCluster(sourceId, targetId), operationId);
+  }
+
+  captureOrganizationSnapshot(): MatterOrganizationSnapshot {
+    return this.view().captureOrganizationSnapshot();
+  }
+
+  restoreOrganizationSnapshot(snapshot: MatterOrganizationSnapshot, operationId?: string): Promise<void> {
+    return this.change('restoreOrganizationSnapshot', JSON.stringify([snapshot]),
+      (state: MatterState) => state.restoreOrganizationSnapshot(snapshot), operationId);
+  }
+
+  nextUnusedClusterColor(): string {
+    return this.view().nextUnusedClusterColor();
+  }
+
   clusterColor(clusterId?: string): string {
     return this.view().clusterColor(clusterId);
   }
@@ -459,6 +482,18 @@ export class MatterStore implements MatterRepository {
 
   cardPrimaryText(matter: Matter): string {
     return this.view().cardPrimaryText(matter);
+  }
+
+  cardCompactSummary(matter: Matter): string {
+    return this.view().cardCompactSummary(matter);
+  }
+
+  cardShortMetric(matter: Matter): string {
+    return this.view().cardShortMetric(matter);
+  }
+
+  isCardDeadlineUrgent(matter: Matter): boolean {
+    return this.view().isCardDeadlineUrgent(matter);
   }
 
   cardQuickActionType(matter: Matter): string {
