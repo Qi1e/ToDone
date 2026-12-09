@@ -4,18 +4,20 @@
 
 当前存储事实见 [数据模型](data-model.md)；构建与验证命令见 [开发与验证](development.md)；进度与阻塞见 [TODO](../TODO.md)。
 
+> 2026-12-09 合并 `feat/unify-matter-creation` 后，时间线主数据由 `Matter` 投影，`timeline_*` 表不再承接新写入；`MatterStore.init` 会把表中旧时间线导入事项并置位 `timelineImported`。本文阶段 5 仍保留为历史迁移路径。
+
 ## 现状
 
-- 事项主数据在 RDB `todone_matter.db`：`matter_meta(id=1, revision)` 作为提交闸门，`matter_payload(id=1, payload)` 只含卡片选择等剩余字段，事项/簇/模块/清单与记录/计数已拆到 `cluster`、`matter`、`module_instance`、`checklist_item`、`event_record`、`counter_entry`；`matter_receipt` 存每笔操作的回执；旧 `matter_state`、`matter_payload_backup`、`matter_flow_backup` 只读保留。见 [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)。
+- 事项主数据在 RDB `todone_matter.db`：`matter_meta(id=1, revision)` 作为提交闸门，`matter_payload(id=1, payload)` 只含卡片选择、标签定义与旧时间线导入标记等剩余字段，事项/簇/模块/清单与记录/计数已拆到 `cluster`、`matter`、`module_instance`、`checklist_item`、`event_record`、`counter_entry`；`matter_receipt` 存每笔操作的回执；旧 `matter_state`、`matter_payload_backup`、`matter_flow_backup` 只读保留。见 [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets)。
 - 提交仍靠 `revision` 做 CAS，但已在一个 RDB 事务内完成「核对 `matter_meta.revision`、只写变化的关系/流水行、写回执、写剩余 payload、revision+1」，冲突重试最多 32 次，见 [TransactionalMatterRepository.ets](../app/entry/src/main/ets/domain/TransactionalMatterRepository.ets)。
 - 存储契约只有 `read()` / `compareAndSwap()`，见 [MatterPersistence.ets](../app/entry/src/main/ets/contracts/MatterPersistence.ets)。
-- 已缓解：回执不再复制完整事项对象，payload 不再包含回执与业务实体，事项主实体/记录/计数已分表且只写变化行，时间线已迁到 `timeline_*` 六表并加 revision 事务。仍待解决：回执表长期增长、卡片配置为全局批量选择、旧 preferences 键清理。
+- 已缓解：回执不再复制完整事项对象，payload 不再包含回执与业务实体，事项主实体/记录/计数已分表且只写变化行；时间线主数据已随统一模型并入事项事务，`timeline_*` 六表保留为旧数据迁移来源。仍待解决：回执表长期增长、卡片配置为全局批量选择、旧 preferences 键清理。
 
 ## 三条总原则
 
 1. **对外契约不变**：`read()` / `compareAndSwap()` 签名不动，`TransactionalMatterRepository` 的并发与幂等逻辑尽量少改，内部实现逐阶段替换。
 2. **每阶段独立可回退**：迁移前备份 + 迁移标记 + 旧数据只读保留一个版本，出问题可回退，不跨阶段顺手重构。
-3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 131 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
+3. **每阶段后必验**：`node scripts/check-ci.mjs`（当前 133 项）+ 新增该阶段针对性测试 + 至少模拟器冒烟；卡片与提醒在真机统一验收。
 
 ## 阶段总览
 

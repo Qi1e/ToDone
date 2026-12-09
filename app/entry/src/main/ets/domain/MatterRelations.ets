@@ -1,3 +1,4 @@
+import { TimelineTag } from '../contracts/TimelineService';
 import { AppState, ChecklistItem, Cluster, CounterEntry, EventRecordEntry, Matter,
   ModuleInstance, ModuleType } from '../model/Types';
 
@@ -39,6 +40,8 @@ export interface MatterRemainder {
   singleCardMatterId: string;
   summaryCardMatterIds: string[];
   cardFormIds: string[];
+  tags?: TimelineTag[];
+  timelineImported?: boolean;
 }
 
 export interface RelationChange<T> {
@@ -158,7 +161,9 @@ export function splitMatterRemainder(state: AppState): MatterRemainder {
   return {
     singleCardMatterId: state.singleCardMatterId,
     summaryCardMatterIds: state.summaryCardMatterIds,
-    cardFormIds: state.cardFormIds
+    cardFormIds: state.cardFormIds,
+    tags: state.tags,
+    timelineImported: state.timelineImported
   };
 }
 
@@ -171,7 +176,9 @@ export function remainderToState(remainder: MatterRemainder): AppState {
     checklistItems: [],
     singleCardMatterId: remainder.singleCardMatterId,
     summaryCardMatterIds: remainder.summaryCardMatterIds,
-    cardFormIds: remainder.cardFormIds
+    cardFormIds: remainder.cardFormIds,
+    tags: remainder.tags,
+    timelineImported: remainder.timelineImported
   };
 }
 
@@ -220,7 +227,9 @@ export function mergeMatterState(remainder: MatterRemainder, relations: MatterRe
     checklistItems: relations.checklistItems,
     singleCardMatterId: remainder.singleCardMatterId,
     summaryCardMatterIds: remainder.summaryCardMatterIds,
-    cardFormIds: remainder.cardFormIds
+    cardFormIds: remainder.cardFormIds,
+    tags: remainder.tags,
+    timelineImported: remainder.timelineImported
   };
 }
 

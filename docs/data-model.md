@@ -2,27 +2,30 @@
 
 实现结构以 [Types.ets](../app/entry/src/main/ets/model/Types.ets) 为准，存储行为见 [MatterStore.ets](../app/entry/src/main/ets/store/MatterStore.ets)。本文解释结构；需求中的建议字段不代表全部已实现。代码结构或存储机制改变时同步本文件。
 
-V1 只保留一个核心对象：事项。短期备忘、日期事项和长期记录都使用同一个模型。
+V1 只保留一个核心对象：事项（`Matter`）。短期备忘、关键日期、时间线排程和长期计数都使用同一个模型，并统一保存在原生 RDB 事务快照中。
 
 ## Matter / 事项
 
 ```ts
 interface Matter {
+  lastEditorToken?: string
   id: string
   title: string
-  description?: string
+  tagId?: string
   createdAt: number
   updatedAt: number
   archived: boolean
   orderIndex: number
   clusterId?: string
+  disabledModules?: ModuleInstance[]
   enabledModules: ModuleInstance[]
+  description?: string // 仅兼容读取旧存档；新创建与编辑统一收口至备注模块
 }
 ```
 
 ## ModuleInstance / 模块实例
 
-模块是事项启用的能力，不是事项类型。
+模块是事项启用的能力，不是事项类型。同一事项每种模块最多启用一份：
 
 ```ts
 interface ModuleInstance {
@@ -35,15 +38,15 @@ interface ModuleInstance {
 }
 ```
 
-V1 用户可选信息：
+用户可选的五大信息选项卡：
 
-- 记录
-- 计数
-- 截止日期
-- 备注
-- 列表
+- **时间**（`Deadline`）：`span: 'all_day' | 'range' | 'point'`，`timestamp`（开始/目标时刻），`endAt?`（时间段结束），`dayCountMode?: 'none' | 'countdown' | 'elapsed'`，`reminderMinutes?`，以及重复系列规则 `repeat?`、`repeatFromDay?`、`repeatUntilDay?`、`excludedDays?`、`overrides?`。不再提供独立地点字段，也不再写入冗余的 `Countdown` 模块实例。
+- **标签**（`Tag`）：绑定 `AppState.tags` 中的纯文字颜色标签（`{ id, name, color }`，自动剥离 emoji）。关闭模块时清除生效 `tagId` 并在 `disabledModules` 保留原选择。
+- **计数**（`Counter`）：合并原事件记录与计数，`mode: 'tally' | 'amount' | 'daily_once'`，支持 `unit?`、`initialValue?`、`fixedSteps?`。流水 `CounterEntry` 支持可选单次短备注 `note?` 及单条撤回删除。
+- **备注**（`Note`）：`text`（支持网址识别）与 `attachments?: TimelineAttachment[]`（图片、文档、音频沙箱文件名）。
+- **列表**（`Checklist`）：文字项与一层独立事项引用。
 
-`Countdown` 可以继续存在于旧数据和内部派生结构中，但不出现在创建选择器或详情页的信息选择器中；它始终由 `Deadline` 计算。
+旧数据中的 `Countdown`、`Progress` 和 `EventRecord` 仅作兼容读取；编辑保存时自动收敛为上述标准结构。
 
 ## ChecklistItem / 列表项
 
@@ -92,26 +95,25 @@ interface AppState {
 }
 ```
 
-业务数据、卡片选择和注册 ID 均属于同一个提交范围。生产适配器与并发规则见下文。草稿与时间线继续独立存储。
+业务数据、卡片选择和注册 ID 均属于同一个提交范围。生产适配器与并发规则见下文。草稿独立存储，时间线由事项数据投影，不再单独写入。
 
 「补充示例」按四张示例事项的固定 ID 查找缺项，把新增事项和所属列表项一起写入当前快照。已有事项的排序、模块、归档状态和桌面卡片选择均沿用原值。[示例定义](../app/entry/src/main/ets/model/Defaults.ets)
 
-## 独立时间块
+## 时间线投影与旧独立时间块迁移
 
-[TimelineBlock](../app/entry/src/main/ets/contracts/TimelineService.ets) 保存稳定 ID、标题、开始与结束时间戳（毫秒）、备注及可选的 tagId 和 repeat。每段重复规则存一条系列记录，startAt / endAt 保存用于计算重复的起始时段。标签含稳定 ID、名称（可含 emoji）和 #RRGGBB 颜色。从时间线创建的独立块单独读写，无须创建同名 Matter。事项快照的存储位置见本页的一致性实现；两者没有跨存储原子提交。
+时间线视图不再维护独立的写入存储，而是由 [MatterSchedule](../app/entry/src/main/ets/domain/MatterSchedule.ets) 从当前未归档且启用了「时间（`span: 'range'`）」的 `Matter` 实时投影出 [TimelineBlock](../app/entry/src/main/ets/contracts/TimelineService.ets) 列表，供[重复日期计算](../app/entry/src/main/ets/domain/TimelineRecurrence.ets)、[布局计算](../app/entry/src/main/ets/domain/TimelineLayout.ets)、日期圆环及[系统提醒规划](../app/entry/src/main/ets/domain/TimelineReminderPlan.ets)共用。
 
-[TimelineServices](../app/entry/src/main/ets/application/TimelineServices.ets) 复用 preferences 适配器，在 `todone_timeline` 文件的 `timeline_blocks_v1` 键保存时间块和标签。旧版数组及 v2 至 v5 快照均可读取。无重复字段的日程按单次显示，旧重复系列保留原来已经排出的历史。下次成功写入时升为 v6，系列可存生效日、截止日（不含当天）和排除日期集合。上述值均按当地年月日编号，改钟点仍保留删除范围。单次编辑保存在系列内，以修改前那次的开始时间识别。修改这次及以后的规则时，旧段截至选中日，新段与旧段在同一次写入中提交，之后按各段编辑和删除。若新频率无法容纳原本单独编辑过的一次，保留它的实际时段与内容，转为可独立编辑的日程。时间块和标签共用写入队列；频率由当前已保存日程计算。日期圈、小窗和网格共用[重复日期计算](../app/entry/src/main/ets/domain/TimelineRecurrence.ets)，只展开与查询窗口相交的时段。同一系列的各次以系列 ID 和当次开始时间区分，整组编辑或删除按持久化 ID 执行，删除单次和截断还会核对实例开始时间。把过去的单次转为重复时，原来那次独立留存；新系列复用原 ID，从设置日起按规则排期。[业务服务](../app/entry/src/main/ets/domain/DefaultTimelineService.ets) 按同一 ID 新增或更新，串行执行写入，等待 flush 完成后发布新的列表。读取损坏快照时向页面返回读取失败。开始与结束构成左闭右开区间，切分到日期列和重叠排布在[布局计算](../app/entry/src/main/ets/domain/TimelineLayout.ets)中完成。
-
-旧版存档未记录创建时区。遇到跨夏令时的单次修改，读入时可按系列日期和匹配的钟点偏移重新关联原来的那次日程，实际修改的起止时刻和资料照原样保留。单纯打开日程不会写入存档。
-
-时间块和单次例外可保存相对开始时间的提前分钟数（0 表示开始时）及附件列表。老日程默认关闭提醒，附件为空。每个附件记录 ID、名称、类型和来源。文件、图片与音频由系统选择器导入到应用私有目录，快照仅保存文件名。新输入的网址作为备注原文保存，显示时识别链接。旧版已保存的网址附件沿用原地址，仍可打开和移除。清理文件前核对系列、单次例外、草稿和正在导入的引用。系统提醒按实际实例及其提前量排序，改期、删除或再次进入应用时与系统已登记的提醒核对。
+- **主页常驻与按日筛选**：仅开启了 `range` 时间段且未开启天数计算（倒数/正数）、计数或列表的纯轻日程，默认不混入主页「全部常驻」卡堆，避免日常琐碎安排塞满首页；用户在主页周日期条点选某日（或开启关键词搜索）时，该日的所有时间段事项（含重复实例与单次改期）与当日关键日事项一并在主页浮现并支持直接编辑。
+- **重复范围编辑与删除**：在统一创建页或时间线抽屉修改、删除重复事项时，继续支持「仅这一次（写入 `overrides` 或 `excludedDays`）」、「这次及以后（截断 `repeatUntilDay` 并在同一 RDB 事务内生成后段事项）」与「整个系列」。
+- **附件管理**：备注中的图片、文件与音频由 [TimelineAttachmentFiles](../app/entry/src/main/ets/application/TimelineAttachmentFiles.ets) 导入应用私有沙箱，清理前扫描全部 `Matter`（含禁用模块与单次改期例外）及活动编辑会话，防止误删。
+- **旧时间线只读导入与恢复**：首次检测到 `AppState.timelineImported !== true` 时，`MatterStore.init` 先读取 3NF 阶段 5 的 `timeline_*` 表；有数据则剥离旧标签 emoji、去重映射 ID 后原子导入为事项并置位导入标记。表为空时才只读回退到旧 `todone_timeline`（`timeline_blocks_v1`），避免对已迁移数据重复导入。原 `todone_timeline` 与 `todone_store` 文件全程只读保留、不删除；若旧文件损坏则跳过置位并保留原始字节供排查恢复。
 
 ## 协作开发边界
 
 - [事项服务契约](../app/entry/src/main/ets/contracts/MatterService.ets) 复用 Types.ets，不另建平行模型；定义创建参数、失败结果、查询和保存重试。
 - [创建业务](../app/entry/src/main/ets/domain/DefaultMatterService.ets) 在独立快照中校验并一次提交事项、初始文字项与关联，避免校验失败留下部分数据。
 - [共享引用规则](../app/entry/src/main/ets/domain/MatterLinks.ets) 同时供旧 MatterStore 与新创建服务使用，保持一层独立引用语义。
-- MatterStore 作为旧页面与系统卡片的异步门面，所有修改委托统一事务仓库。[RDB 适配器](../app/entry/src/main/ets/store/RdbMatterPersistence.ets) 负责事项存储；preferences 适配器继续服务时间线。
+- MatterStore 作为旧页面与系统卡片的异步门面，所有修改委托统一事务仓库。[RDB 适配器](../app/entry/src/main/ets/store/RdbMatterPersistence.ets) 负责事项存储；旧 preferences 时间线只在首次导入时读取，不再写入。
 - 现有 AppState 还包含 `singleCardMatterId`、`summaryCardMatterIds`、`cardFormIds`，字段以 Types.ets 为准，新服务整份保留这些字段。
 - 写入契约已从 `commitState(oldSnapshot)` 改为 `transact(operation, change)`。失败结果中的事项 ID 是待确认请求的稳定 ID，不表示事项已发布或保存。重试原操作，持久化确认后才发布视图。
 - [内存 Mock](../app/entry/src/main/ets/mocks/MockMatterService.ets) 与真实实现复用相同业务规则，只替换仓库，不接触 SDK、preferences 或卡片。
@@ -153,13 +155,13 @@ disabledModules 保存关闭的模块配置。日期用途缺省为截止时间�
 数据库 `todone_matter.db` 中：
 
 - `matter_meta(id=1, revision)`：提交闸门。
-- `matter_payload(id=1, payload)`：只存 `{ version: 1, state }` 的剩余字段（卡片选择），事项/簇/模块/清单与记录/计数已拆表。
+- `matter_payload(id=1, payload)`：只存 `{ version: 1, state }` 的剩余字段（卡片选择、标签定义与旧时间线导入标记），事项/簇/模块/清单与记录/计数已拆表。
 - `matter_receipt(operation_id PK, fingerprint, result, created_at)`：每笔操作一行，`result` 只存幂等重放所需的最小结果。
 - `cluster`、`matter`、`module_instance`、`checklist_item`：事项主实体；`module_instance` 用 `enabled` 保留启用/停用，用 `order_index` 保留数组顺序，`config_json` 作为受控反范式。
 - `event_record`、`counter_entry`：事项记录与计数流水，按 `(matter_id, timestamp)` 建索引；排序按 `timestamp ASC, id ASC`。
 - `matter_payload_backup(id=1, payload)`：阶段 3 首次拆表前的旧 payload；`matter_flow_backup(id=1, payload)`：阶段 4 拆流水前的 payload；都只读保留，供回退。
 - `matter_migration(id)`：迁移标记，当前为 `stage3`、`stage4`；旧 `matter_state` 只读保留一个版本。
-- `timeline_meta(id=1, revision)`、`timeline_block`、`timeline_tag`、`timeline_override`、`timeline_excluded_day`、`timeline_attachment`：时间线主数据、重复例外、排除日与附件元数据；附件二进制仍在 `filesDir/timeline_attachments/`，表里只存文件名、引用与 kind。
+- `timeline_meta(id=1, revision)`、`timeline_block`、`timeline_tag`、`timeline_override`、`timeline_excluded_day`、`timeline_attachment`：旧时间线的迁移来源与回退依据；统一模型合并后不再承接新写入，首次初始化会把表中数据导入事项。附件二进制仍在 `filesDir/timeline_attachments/`，表里只存文件名、引用与 kind。
 
 提交在一个 RDB 事务内完成：
 
@@ -193,17 +195,17 @@ payload 只计算卡片字段，仍以 UTF-8 **1,500,000 字节**为上限。阶
 3. 用 `INSERT OR IGNORE` 把 revision、回执与 state 幂等导入 `matter_meta`、`matter_receipt`、`matter_payload`。App 和卡片同时升级时只保留先成功的一份，再读取真正提交的内容。旧 preferences 文件与旧 `matter_state` 保持只读，后续只写新表。
 4. 阶段 3 升级时若没有 `stage3` 标记：读取 `matter_payload` 的完整 state，先把原 payload 备份到 `matter_payload_backup`，再导入 `cluster`/`matter`/`module_instance`/`checklist_item`，校验行数不少于数组长度，写回只含剩余字段的 payload 并写 `matter_migration('stage3')`；任一步失败整体回滚。
 5. 阶段 4 升级时若没有 `stage4` 标记：读取阶段 3 留下的 payload，先把原 payload 备份到 `matter_flow_backup`，再导入 `event_record`/`counter_entry`，校验行数后写回只含卡片字段的 payload 并写 `matter_migration('stage4')`；任一步失败整体回滚。旧 `matter_state`、两份备份与旧 preferences 都只读保留。
-6. 阶段 5 升级时若没有 `timeline_meta`：读取旧 preferences `todone_timeline/timeline_blocks_v1`，校验后在一个事务里写入 `timeline_meta` 与 `timeline_block`/`timeline_tag`/`timeline_override`/`timeline_excluded_day`/`timeline_attachment`；失败整体回滚，旧键只读保留。附件文件不迁移，只迁元数据。
+6. 阶段 5 升级时若没有 `timeline_meta`：读取旧 preferences `todone_timeline/timeline_blocks_v1`，校验后在一个事务里写入 `timeline_meta` 与 `timeline_block`/`timeline_tag`/`timeline_override`/`timeline_excluded_day`/`timeline_attachment`；失败整体回滚，旧键只读保留。附件文件不迁移，只迁元数据。合并统一模型后，`MatterStore` 首次初始化会把这些表导入事项并置位 `timelineImported`，之后时间线新写入只走事项事务。
 7. 升级前保留旧文件与草稿备份。若需回退旧版，先停止 App/卡片写入，从新表导出最新 `state` 为旧 `matter_state` 格式，核对后再回退；旧版不会自动读取新表。**只恢复首次旧备份会丢掉切换后的新增数据。**
 
 ### 后续分表复用方式
 
 阶段 3 已按这个方向把事项、簇、模块、清单拆成四张表，阶段 4 又把记录/计数拆成两张流水表，阶段 5 把时间线迁到 `timeline_*` 六表；只替换 `MatterPersistence`/`TimelinePersistence` 的映射与原子提交实现。`read()` 在同一读取事务中组装一致快照；`compareAndSwap()` 在写事务内核对 revision，按 ID 差异写业务记录/流水/时间线行、操作回执与新版本，统一提交或回滚；回执 ID 建唯一约束。不能独立读取各张表后拼接不同版本，也不能把状态与回执分开提交。
 
-`MatterState`、`applyEditor`、请求指纹、幂等恢复与冲突重试算法继续复用；适配器仍需做 schema 迁移、字段映射和存储专项验证。时间线已有独立 RDB 与 revision 事务，若以后要与事项原子联动，需要另行接入同一事务范围。
+`MatterState`、`applyEditor`、请求指纹、幂等恢复与冲突重试算法继续复用；适配器仍需做 schema 迁移、字段映射和存储专项验证。时间线已并入事项事务范围，由 `Matter` 投影；`timeline_*` 表只保留旧数据导入与回退。
 
 ### 验证与剩余边界
 
-[事务回归](../tests/matter-transactions.test.mjs) 使用生产领域代码，覆盖交替写入、独立仓库并发、写前失败、提交响应丢失、恢复读取失败、重复请求、请求内容冲突、候选状态隔离、过期编辑、删除后的旧操作与旧数据兼容。两个真正的 Node 进程各用独立 SQLite 连接，按阶段 2 的 `matter_meta` + `matter_receipt` + `matter_payload` 表结构与事务，从同一旧版本开始完成 32 次计数，并验证重启重放不重复。`tests/matter-payload.test.mjs` 覆盖 payload 只含 state、解码补默认字段与损坏拒绝；`tests/matter-relations.test.mjs` 覆盖事项/簇/模块/清单的拆分合并、只改标题只产生一条 matter 更新、只增记录/计数只产生 insert、删除差异与剩余字段；`tests/schema-migrations.test.mjs` 覆盖版本 1/2/3/4/5 的迁移步骤；`tests/timeline-rdb-service.test.mjs` 覆盖时间线写入可见与 revision、CAS 冲突重放、删除与附件快照。`check-ci` 现为 130 项全通过；ArkTS 编译与模拟器/真机升级验收仍待补。
+[事务回归](../tests/matter-transactions.test.mjs) 使用生产领域代码，覆盖交替写入、独立仓库并发、写前失败、提交响应丢失、恢复读取失败、重复请求、请求内容冲突、候选状态隔离、过期编辑、删除后的旧操作与旧数据兼容。两个真正的 Node 进程各用独立 SQLite 连接，按阶段 2 的 `matter_meta` + `matter_receipt` + `matter_payload` 表结构与事务，从同一旧版本开始完成 32 次计数，并验证重启重放不重复。`tests/matter-payload.test.mjs` 覆盖 payload 只含 state、解码补默认字段与损坏拒绝；`tests/matter-relations.test.mjs` 覆盖事项/簇/模块/清单的拆分合并、只改标题只产生一条 matter 更新、只增记录/计数只产生 insert、删除差异、剩余字段以及标签/旧时间线导入标记；`tests/schema-migrations.test.mjs` 覆盖版本 1/2/3/4/5 的迁移步骤；`tests/timeline-rdb-service.test.mjs` 覆盖时间线写入可见与 revision、CAS 冲突重放、删除与附件快照。`check-ci` 现为 133 项全通过；ArkTS 编译已通过，模拟器/真机升级验收仍待补。
 
 原生模拟器验证范围与结果见 [开发说明](development.md#2026-11-20-事项一致性修复验证) 和 [卡片清单](widget-technical-validation.md)。真实磁盘耗尽、写入瞬间断电、长期容量、物理设备及正式 Hypium 配置仍未验收。故障注入的拒绝写入与损坏快照不等同于这些场景。

@@ -37,7 +37,9 @@ function sampleState() {
     ],
     singleCardMatterId: 'm1',
     summaryCardMatterIds: ['m1', 'm2'],
-    cardFormIds: ['form1']
+    cardFormIds: ['form1'],
+    tags: [{ id: 't1', name: '工作', color: '#FF0000' }],
+    timelineImported: true
   };
 }
 
@@ -101,16 +103,20 @@ test('删除事项时同时给出事项、模块、清单与流水删除，删�
   assert.deepEqual(changes.counterEntries.deleteIds, ['n1']);
 });
 
-test('remainder 只保留卡片字段，事项关系、记录与计数置空', () => {
+test('remainder 保留卡片字段、标签与旧时间线导入标记，事项关系、记录与计数置空', () => {
   const state = sampleState();
   const remainder = splitMatterRemainder(state);
   assert.equal(remainder.eventRecords, undefined);
   assert.equal(remainder.counterEntries, undefined);
   assert.deepEqual(remainder.summaryCardMatterIds, state.summaryCardMatterIds);
+  assert.deepEqual(remainder.tags, state.tags);
+  assert.equal(remainder.timelineImported, true);
   const reduced = remainderToState(remainder);
   assert.deepEqual(reduced.matters, []);
   assert.deepEqual(reduced.clusters, []);
   assert.deepEqual(reduced.checklistItems, []);
   assert.deepEqual(reduced.eventRecords, []);
   assert.deepEqual(reduced.counterEntries, []);
+  assert.deepEqual(reduced.tags, state.tags);
+  assert.equal(reduced.timelineImported, true);
 });

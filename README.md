@@ -1,6 +1,6 @@
 # ToDone
 
-ToDone 是 HarmonyOS 原生个人事项系统。用户创建事项并选择记录、计数、截止日期、备注或列表等信息；列表支持一层独立事项引用，产品边界与功能范围见 [产品规格](PROJECT_SPEC.md)。
+ToDone 是 HarmonyOS 原生个人事项系统。用户通过统一的创建入口配置事项，并按需启用时间（全天/时间段/截止时刻、倒数或正数天数、提醒、重复）、纯色标签、计数（计次/计量/每日打卡）、图文备注或列表等信息；列表支持一层独立事项引用，产品边界与功能范围见 [产品规格](PROJECT_SPEC.md)。
 
 当前平台方向：HarmonyOS NEXT 优先；其他 Android 系统仅作为后续可行性评估，不属于本轮兼容承诺。
 
@@ -25,7 +25,7 @@ ToDone 是 HarmonyOS 原生个人事项系统。用户创建事项并选择记�
 | [服务卡片验证](docs/widget-technical-validation.md) | 卡片逐项验收 |
 
 ## 技术与目录
-ArkTS / ArkUI、Stage 模型、RDB 事项与时间线存储、服务卡片。
+ArkTS / ArkUI、Stage 模型、RDB 事项存储与时间线投影、服务卡片。
 `app/` 存放应用工程，`docs/` 存放专题说明，`scripts/` 存放无额外 npm 依赖的开发检查入口。
 
 ## 本地创建流程 Demo

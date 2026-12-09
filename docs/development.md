@@ -184,6 +184,15 @@ node scripts/check-ci.mjs
 - DevEco 自带 hvigor 执行 `clean` 后重新 `assembleHap`：`BUILD SUCCESSFUL in 24 s 621 ms`，`CompileArkTS` 12 s 503 ms；产物为 unsigned HAP（项目无 `signingConfigs`）。
 - 未执行 Hypium、模拟器或真机；旧表/旧 preferences/`AppState` 三个卡片字段本版保留只读，真正删除留到下一版本；回执清理与 500 条上限需在设备长时使用验证。
 
+## 2026-12-09 统一模型合并与 3NF 接入验证
+
+- 基线为已合并 PR #9 的 `main@0c58239`；合并 `feat/unify-matter-creation`（统一事项/时间线模型与创建页）后解决 9 处冲突，未升级 SDK、未新增依赖。
+- 统一模型接入 3NF：标签定义与 `timelineImported` 纳入 `MatterRelations` 的 remainder；首次初始化优先从 `timeline_*` 表导入旧时间线，表为空才回退旧 preferences；备份时间线改为从 `MatterStore` 投影生成。
+- `node scripts/check-docs.mjs`：19 个 Markdown 文件通过。
+- Node 24.21.0 执行 `node scripts/check-ci.mjs`：**133 项通过、0 失败**；`tests/matter-relations.test.mjs` 增加标签与导入标记的往返断言。
+- DevEco 自带 hvigor 执行 `assembleHap`：`BUILD SUCCESSFUL`，`CompileArkTS` 通过，`SignHap` 成功（调试证书已于 2026-12-09 续期）。
+- 未执行 Hypium、模拟器或真机；旧数据升级、`timeline_*` 导入、标签持久化、备份导出与桌面卡片仍需设备验收。
+
 ## 本地网页交互 Demo
 
 运行 `node demo/web/server.mjs` 后访问 http://127.0.0.1:4173 。无外部依赖、仅监听本机，修改界面源码自动刷新。启动与数据边界见 [Demo 说明](../demo/web/README.md)。
