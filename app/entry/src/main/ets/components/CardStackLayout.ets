@@ -157,7 +157,7 @@ export class CardStackLayout {
   }
 
   start(index: number): number {
-    return this.starts[index] ?? (index === this.faces.length - 1 ? this.limit : 0);
+    return this.starts[index] ?? (index >= this.starts.length && this.starts.length > 0 ? this.limit : 0);
   }
 
   focusOffset(index: number): number {
