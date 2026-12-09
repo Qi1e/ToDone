@@ -281,6 +281,7 @@ struct MatterDetail {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(Colors.bg);
     }

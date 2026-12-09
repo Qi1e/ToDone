@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复事项详情页在内容不足一屏时整体垂直居中的问题，改为从顶部开始排版。
 - 落地 3NF 迁移「阶段 0」：新增 `schema_meta` 版本表与迁移运行器（按版本事务化执行、失败整体回滚），事项库打开时自动建表并校验版本；新增「导出数据备份」入口（首页设置页），把事项快照、时间线与附件清单打包写入应用沙箱 `files/backups/`；`MatterStore` 增加导出完整快照能力。计划与后续阶段见 `docs/3nf-migration.md`，可移植测试增至 114 项全通过。
 
 - 落地 3NF 迁移「阶段 1」：卡片实例从 `AppState` 拆到同库 `card_instance` 表（`schema_meta` 版本 1），新增 `CardRepository`/`RdbCardPersistence`/`CardServices`，加卡、删卡、刷新不再写事项快照；旧 `cardFormIds` 按 `todone_card_migrated_v1` 标记一次性迁移为兼容卡；卡片设置仍为全局批量选择，一卡一配与独立分页留到后续阶段。可移植测试增至 119 项全通过。
