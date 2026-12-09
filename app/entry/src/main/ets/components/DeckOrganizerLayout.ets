@@ -1,7 +1,7 @@
 // 二维正交缩放（卡堆在左）与物理夹层插纸纯布局计算引擎，无 SDK 依赖。
 
 export const ORGANIZER_HOLD_MS: number = 260;
-export const ORGANIZER_INTRO_MS: number = 260;
+export const ORGANIZER_INTRO_MS: number = 360;
 export const ORGANIZER_DWELL_MS: number = 260;
 export const ORGANIZER_LOCAL_TILT_DEG: number = 14;
 export const ORGANIZER_GLOBAL_TILT_DEG: number = 24;
@@ -45,6 +45,9 @@ export interface OrganizerCardFrame {
   isFocusGlobal: boolean;
   isClusterTarget: boolean;
   visible: boolean;
+  introProgress: number;
+  introAnchorX: number;
+  introAnchorY: number;
 }
 
 export interface OrganizerDragFrame {
@@ -119,6 +122,8 @@ export class DeckOrganizerController {
   private introStartMs: number = 0;
   private introActive: boolean = false;
   private introProgress: number = 1;
+  private introAnchorX: number = 0;
+  private introAnchorY: number = 0;
   private targetZoom: number = 1;
   private zoom: number = 1;
   private focusIndex: number = 0;
@@ -172,6 +177,8 @@ export class DeckOrganizerController {
     this.introStartMs = nowMs;
     this.introActive = true;
     this.introProgress = 0;
+    this.introAnchorX = this.fingerX;
+    this.introAnchorY = this.fingerY;
 
     this.dragX = clamp(this.fingerX - 70, ORGANIZER_LEFT_MARGIN, this.width - 160);
     this.dragY = clamp(this.fingerY - 40, 10, this.height - ORGANIZER_DRAG_HEIGHT - 12);
@@ -573,7 +580,10 @@ export class DeckOrganizerController {
         isPocketFront: i === pocketFrontIndex,
         isFocusGlobal,
         isClusterTarget,
-        visible
+        visible,
+        introProgress: this.introProgress,
+        introAnchorX: this.introAnchorX,
+        introAnchorY: this.introAnchorY
       });
     }
     this.hitFrames = nextHitFrames;
@@ -585,10 +595,10 @@ export class DeckOrganizerController {
     let dragTiltDeg = ORGANIZER_LOCAL_TILT_DEG;
 
     if (this.introActive) {
-      const heldX = clamp(this.startFingerX + 42, ORGANIZER_LEFT_MARGIN, this.width - 138);
-      const heldY = clamp(this.startFingerY - 54, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
+      const heldX = clamp(this.startFingerX + 56, ORGANIZER_LEFT_MARGIN, this.width - 138);
+      const heldY = clamp(this.startFingerY - 60, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
       const startY = clamp(this.startFingerY - 40, 8, this.height - ORGANIZER_DRAG_HEIGHT - 12);
-      targetDragX = lerp(this.startFingerX - 70, heldX, this.introProgress);
+      targetDragX = lerp(this.startFingerX - 90, heldX, this.introProgress);
       targetDragY = lerp(startY, heldY, this.introProgress);
       targetDragWidth = lerp(152, 128, this.introProgress);
       dragTiltDeg = lerp(0, ORGANIZER_LOCAL_TILT_DEG, this.introProgress);

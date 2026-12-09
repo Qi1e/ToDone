@@ -144,12 +144,12 @@ test('拖动起始渐入：卡片在长按位置收拢并把拖卡移到右侧�
   assert.equal(frame.drag.isSlipped, false);
   const startX = frame.drag.x;
 
-  frame = ctrl.tick(2260, 0.5);
+  frame = ctrl.tick(2400, 0.5);
   assert.equal(frame.introProgress, 1);
   assert.ok(frame.drag.x > startX, '渐入结束后拖卡应移到长按位置右侧');
   assert.equal(frame.drag.isSlipped, false, '未左推时不应吸进夹缝');
 
-  frame = ctrl.move(140, 180, 2300, 0.5);
+  frame = ctrl.move(140, 180, 2450, 0.5);
   assert.equal(frame.drag.isSlipped, true, '向左推过阈值后才进入夹层插纸');
 });
 

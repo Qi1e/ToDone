@@ -1033,7 +1033,7 @@ export struct MatterCardDeck {
         if (cardFrame.visible && this.matterById.get(cardFrame.id)) {
           this.OrganizerCardView(cardFrame, this.matterById.get(cardFrame.id) as Matter)
         }
-      }, (cardFrame: OrganizerCardFrame) => cardFrame.id)
+      }, (cardFrame: OrganizerCardFrame) => cardFrame.id + ':' + Math.round(cardFrame.introProgress * 20))
 
       // 被拖纸卡：插缝时 zIndex = insertIndex * 10 + 5 钻入前卡背面；贴面成簇或右侧寻位时 zIndex = 999 浮回最顶层
       if (this.orgSourceMatter) {
@@ -1129,8 +1129,17 @@ export struct MatterCardDeck {
     .borderRadius(Radius.card)
     .clip(true)
     .border(this.orgCardBorder(cardFrame, matter))
-    .scale({ x: cardFrame.scaleX, y: 1 })
+    .scale({
+      x: cardFrame.scaleX * (1 - 0.14 * (1 - cardFrame.introProgress)),
+      y: 1 - 0.14 * (1 - cardFrame.introProgress)
+    })
     .rotate({ x: 1, y: 0, z: 0, centerY: '0%', angle: -cardFrame.tiltDeg })
+    .translate({
+      x: (1 - cardFrame.introProgress) * 0.7 *
+        (cardFrame.introAnchorX - (ORGANIZER_LEFT_MARGIN + cardFrame.offsetX + cardFrame.width / 2)),
+      y: (1 - cardFrame.introProgress) * 0.7 *
+        (cardFrame.introAnchorY - (cardFrame.top + ORGANIZER_CARD_HEIGHT / 2))
+    })
     .position({ x: ORGANIZER_LEFT_MARGIN + cardFrame.offsetX, y: cardFrame.top })
     .zIndex(cardFrame.zIndex)
     .hitTestBehavior(HitTestMode.None)
