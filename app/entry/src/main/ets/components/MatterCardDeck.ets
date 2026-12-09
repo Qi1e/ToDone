@@ -413,16 +413,18 @@ export struct MatterCardDeck {
           .fontFeature(TABULAR_NUMS)
           .layoutWeight(1);
         if (this.store.todayLightScheduleCount(this.today) > 0) {
-          Button(`今日 ${this.store.todayLightScheduleCount(this.today)} 项日程 · 查看 ›`, { type: ButtonType.Normal })
-            .height(28)
-            .padding({ left: Space.sm, right: Space.sm })
-            .fontSize(TypeSize.meta)
-            .fontWeight(TypeWeight.semibold)
-            .fontColor(Colors.ink)
-            .backgroundColor(Colors.wash)
-            .borderRadius(Radius.chip)
-            .fontFeature(TABULAR_NUMS)
-            .onClick(() => this.onFilterToday());
+          Button({ type: ButtonType.Normal }) {
+            Text(`今日 ${this.store.todayLightScheduleCount(this.today)} 项日程 · 查看 ›`)
+              .fontSize(TypeSize.meta)
+              .fontWeight(TypeWeight.semibold)
+              .fontColor(Colors.ink)
+              .fontFeature(TABULAR_NUMS);
+          }
+          .height(28)
+          .padding({ left: Space.sm, right: Space.sm })
+          .backgroundColor(Colors.wash)
+          .borderRadius(Radius.chip)
+          .onClick(() => this.onFilterToday());
         } else {
           Button('点日期查看当日日程', { type: ButtonType.Normal })
             .height(28)

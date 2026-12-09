@@ -461,17 +461,19 @@ export struct MatterDateEditor {
       .onClick(() => this.toggleDrawer(ActiveDrawer.StartDay));
 
       if (this.span === 'point') {
-        Button(formatClock(this.startAt), { type: ButtonType.Normal })
-          .constraintSize({ minHeight: 42 })
-          .padding({ left: Space.md, right: Space.md })
-          .fontSize(TypeSize.title)
-          .fontWeight(TypeWeight.semibold)
-          .fontColor(Colors.ink)
-          .fontFeature(TABULAR_NUMS)
-          .backgroundColor(this.drawer === ActiveDrawer.StartClock ? Colors.card : Colors.wash)
-          .borderRadius(Radius.card)
-          .border({ width: this.drawer === ActiveDrawer.StartClock ? 1 : 0, color: Colors.line })
-          .onClick(() => this.toggleDrawer(ActiveDrawer.StartClock));
+        Button({ type: ButtonType.Normal }) {
+          Text(formatClock(this.startAt))
+            .fontSize(TypeSize.title)
+            .fontWeight(TypeWeight.semibold)
+            .fontColor(Colors.ink)
+            .fontFeature(TABULAR_NUMS);
+        }
+        .constraintSize({ minHeight: 42 })
+        .padding({ left: Space.md, right: Space.md })
+        .backgroundColor(this.drawer === ActiveDrawer.StartClock ? Colors.card : Colors.wash)
+        .borderRadius(Radius.card)
+        .border({ width: this.drawer === ActiveDrawer.StartClock ? 1 : 0, color: Colors.line })
+        .onClick(() => this.toggleDrawer(ActiveDrawer.StartClock));
       }
     }
     .width('100%');
@@ -517,26 +519,30 @@ export struct MatterDateEditor {
         .fontSize(TypeSize.bodySmall)
         .fontColor(Colors.inkSoft);
       Blank();
-      Button(this.shortDayLabel(stamp), { type: ButtonType.Normal })
-        .height(40)
-        .padding({ left: Space.sm, right: Space.sm })
-        .fontSize(TypeSize.bodySmall)
-        .fontColor(this.drawer === dayDrawer ? Colors.ink : Colors.inkSoft)
-        .fontWeight(this.drawer === dayDrawer ? TypeWeight.semibold : TypeWeight.regular)
-        .backgroundColor(this.drawer === dayDrawer ? Colors.wash : Color.Transparent)
-        .borderRadius(Radius.card)
-        .fontFeature(TABULAR_NUMS)
-        .onClick(() => this.toggleDrawer(dayDrawer));
-      Button(formatClock(stamp), { type: ButtonType.Normal })
-        .height(40)
-        .padding({ left: Space.sm, right: Space.sm })
-        .fontSize(19)
-        .fontWeight(TypeWeight.semibold)
-        .fontColor(Colors.ink)
-        .backgroundColor(this.drawer === clockDrawer ? Colors.wash : Color.Transparent)
-        .borderRadius(Radius.card)
-        .fontFeature(TABULAR_NUMS)
-        .onClick(() => this.toggleDrawer(clockDrawer));
+      Button({ type: ButtonType.Normal }) {
+        Text(this.shortDayLabel(stamp))
+          .fontSize(TypeSize.bodySmall)
+          .fontWeight(this.drawer === dayDrawer ? TypeWeight.semibold : TypeWeight.regular)
+          .fontColor(this.drawer === dayDrawer ? Colors.ink : Colors.inkSoft)
+          .fontFeature(TABULAR_NUMS);
+      }
+      .height(40)
+      .padding({ left: Space.sm, right: Space.sm })
+      .backgroundColor(this.drawer === dayDrawer ? Colors.wash : Color.Transparent)
+      .borderRadius(Radius.card)
+      .onClick(() => this.toggleDrawer(dayDrawer));
+      Button({ type: ButtonType.Normal }) {
+        Text(formatClock(stamp))
+          .fontSize(19)
+          .fontWeight(TypeWeight.semibold)
+          .fontColor(Colors.ink)
+          .fontFeature(TABULAR_NUMS);
+      }
+      .height(40)
+      .padding({ left: Space.sm, right: Space.sm })
+      .backgroundColor(this.drawer === clockDrawer ? Colors.wash : Color.Transparent)
+      .borderRadius(Radius.card)
+      .onClick(() => this.toggleDrawer(clockDrawer));
     }
     .width('100%');
   }

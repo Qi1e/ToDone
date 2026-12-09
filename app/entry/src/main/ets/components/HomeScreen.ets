@@ -30,6 +30,11 @@ interface HomeCalendarRoute {
   originalStart?: number;
 }
 
+interface CreateMatterRoute {
+  fromTimeline?: boolean;
+  presetDay?: number;
+}
+
 const HOME_HEADER_HEIGHT: number = 56;
 const WEEKDAYS: string[] = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -249,17 +254,17 @@ export struct HomeScreen {
 
   private openUnifiedCreate(): void {
     if (MatterServices.isPreview()) return;
+    const params: CreateMatterRoute = {};
     if (this.tab === HomeTab.Timeline) {
-      router.pushUrl({
-        url: 'pages/CreateMatter',
-        params: { fromTimeline: true, presetDay: this.day }
-      });
-    } else {
-      router.pushUrl({
-        url: 'pages/CreateMatter',
-        params: this.dateFilterActive ? { presetDay: this.day } : {}
-      });
+      params.fromTimeline = true;
+      params.presetDay = this.day;
+    } else if (this.dateFilterActive) {
+      params.presetDay = this.day;
     }
+    router.pushUrl({
+      url: 'pages/CreateMatter',
+      params: params
+    });
   }
 
   private selectBlock(block: TimelineBlock): void {
