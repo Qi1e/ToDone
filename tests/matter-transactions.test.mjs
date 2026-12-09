@@ -13,7 +13,8 @@ const { TransactionalMatterRepository: Repository } = bundle.modules['domain/Tra
 const { MatterState } = bundle.modules['domain/MatterState'];
 const { DefaultMatterService } = bundle.modules['domain/DefaultMatterService'];
 const { MemoryMatterPersistence } = bundle.modules['mocks/MockMatterService'];
-const { emptyMatterState, readLegacyMatterState, decodeMatterSnapshot } = bundle.modules['domain/MatterSnapshot'];
+const { emptyMatterState, readLegacyMatterState, decodeMatterSnapshot, encodeMatterPayload,
+  decodeMatterPayload } = bundle.modules['domain/MatterSnapshot'];
 const { ModuleType } = bundle.modules['model/Types'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const operation = (id, fingerprint = id) => ({ id, fingerprint });
@@ -175,36 +176,85 @@ test('恢复演示只替换业务内容，已经登记的桌面卡片仍可刷�
   assert.equal(app.readState().matters.length, 7);
 });
 
-// 与原生适配器使用相同的条件 UPDATE；下方通过两个真正的进程验证数据库边界。
-class SqlitePersistence {
-  constructor(database, decode) { this.database = database; this.decode = decode; }
-  async read() {
-    const row = this.database.prepare('SELECT revision, payload FROM matter_state WHERE id = 1').get();
-    return this.decode(row.payload, row.revision);
+// 与原生适配器使用相同的阶段 2 表结构：meta 闸门 + 独立回执 + state payload。
+class Stage2SqlitePersistence {
+  constructor(database, decodePayload, encodePayload) {
+    this.database = database;
+    this.decodePayload = decodePayload;
+    this.encodePayload = encodePayload;
   }
-  async compareAndSwap(revision, next) {
-    return this.database.prepare('UPDATE matter_state SET revision = ?, payload = ? WHERE id = 1 AND revision = ?')
-      .run(next.revision, JSON.stringify(next), revision).changes === 1;
+  async read() {
+    this.database.exec('BEGIN');
+    try {
+      const meta = this.database.prepare('SELECT revision FROM matter_meta WHERE id = 1').get();
+      const payload = this.database.prepare('SELECT payload FROM matter_payload WHERE id = 1').get();
+      const rows = this.database.prepare('SELECT operation_id, fingerprint, result FROM matter_receipt ' +
+        'ORDER BY created_at, rowid').all();
+      this.database.exec('COMMIT');
+      return {
+        version: 1,
+        revision: meta.revision,
+        state: this.decodePayload(payload.payload),
+        receipts: rows.map(row => ({ id: row.operation_id, fingerprint: row.fingerprint, result: row.result }))
+      };
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  async compareAndSwap(expectedRevision, next) {
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      const meta = this.database.prepare('SELECT revision FROM matter_meta WHERE id = 1').get();
+      if (!meta || meta.revision !== expectedRevision) {
+        this.database.exec('ROLLBACK');
+        return false;
+      }
+      const receipt = next.receipts.length > 0 ? next.receipts[next.receipts.length - 1] : undefined;
+      if (receipt) {
+        this.database.prepare('INSERT OR IGNORE INTO matter_receipt ' +
+          '(operation_id, fingerprint, result, created_at) VALUES (?, ?, ?, ?)')
+          .run(receipt.id, receipt.fingerprint, receipt.result, Date.now());
+      }
+      this.database.prepare('INSERT OR REPLACE INTO matter_payload (id, payload) VALUES (1, ?)')
+        .run(this.encodePayload(next.state));
+      const changed = this.database.prepare('UPDATE matter_meta SET revision = ? WHERE id = 1 AND revision = ?')
+        .run(next.revision, expectedRevision).changes;
+      if (changed !== 1) {
+        this.database.exec('ROLLBACK');
+        return false;
+      }
+      this.database.exec('COMMIT');
+      return true;
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      throw error;
+    }
   }
 }
 
-test('两个独立进程使用 SQLite CAS，共同从旧版本开始并发计数，重启重放也不丢不重', { timeout: 20000 }, async t => {
+test('两个独立进程使用 SQLite 阶段 2 事务，共同从旧版本开始并发计数，重启重放也不丢不重', { timeout: 20000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'todone-cas-'));
   const filename = path.join(directory, 'matter.db');
   const db = new DatabaseSync(filename);
   t.after(() => { db.close(); fs.rmSync(directory, { recursive: true, force: true }); });
-  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE matter_state (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL)');
+  db.exec('PRAGMA journal_mode = WAL; ' +
+    'CREATE TABLE matter_meta (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL); ' +
+    'CREATE TABLE matter_receipt (operation_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, ' +
+    'result TEXT NOT NULL, created_at INTEGER NOT NULL); ' +
+    'CREATE TABLE matter_payload (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)');
   const { state, matterId } = initialState();
-  db.prepare('INSERT INTO matter_state VALUES (1, 0, ?)').run(JSON.stringify({ version: 1, revision: 0, state, receipts: [] }));
+  db.prepare('INSERT INTO matter_meta VALUES (1, 0)').run();
+  db.prepare('INSERT INTO matter_payload VALUES (1, ?)').run(encodeMatterPayload(state));
   const worker = `
     import { DatabaseSync } from 'node:sqlite';
     import { TransactionalMatterRepository } from ${JSON.stringify(bundle.moduleUrl('domain/TransactionalMatterRepository'))};
     import { MatterState } from ${JSON.stringify(bundle.moduleUrl('domain/MatterState'))};
-    import { decodeMatterSnapshot } from ${JSON.stringify(bundle.moduleUrl('domain/MatterSnapshot'))};
-    ${SqlitePersistence.toString()}
+    import { decodeMatterPayload, encodeMatterPayload } from ${JSON.stringify(bundle.moduleUrl('domain/MatterSnapshot'))};
+    ${Stage2SqlitePersistence.toString()}
     const db = new DatabaseSync(${JSON.stringify(filename)});
     db.exec('PRAGMA busy_timeout = 5000');
-    const storage = new SqlitePersistence(db, decodeMatterSnapshot);
+    const storage = new Stage2SqlitePersistence(db, decodeMatterPayload, encodeMatterPayload);
     const originalRead = storage.read.bind(storage);
     let first = true;
     storage.read = async () => {
@@ -241,7 +291,7 @@ test('两个独立进程使用 SQLite CAS，共同从旧版本开始并发计数
   await Promise.all(children.map(child => child.ready));
   children.forEach(({ child }) => child.send('start'));
   await Promise.all(children.map(child => child.done));
-  const storage = new SqlitePersistence(db, decodeMatterSnapshot);
+  const storage = new Stage2SqlitePersistence(db, decodeMatterPayload, encodeMatterPayload);
   const saved = await storage.read();
   assert.equal(saved.revision, 32);
   assert.equal(saved.receipts.length, 32);

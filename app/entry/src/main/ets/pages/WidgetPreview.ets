@@ -1,9 +1,11 @@
 import { matterErrorMessage } from '../domain/MatterSnapshot';
 import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
+import { CardServices } from '../application/CardServices';
 import { MatterServices } from '../application/MatterServices';
 import { Colors, Radius, Space, TypeSize, TypeWeight } from '../common/Theme';
 import { SingleMatterCardView, SummaryCardView } from '../components/Cards';
+import { CardInstance } from '../domain/CardConfig';
 import { Matter } from '../model/Types';
 import { MatterStore } from '../store/MatterStore';
 
@@ -12,6 +14,7 @@ import { MatterStore } from '../store/MatterStore';
 struct WidgetPreview {
   @State private savingMatter: boolean = false;
   private store: MatterStore = MatterStore.getInstance();
+  private cards: CardInstance[] = [];
   @State matters: Matter[] = [];
   @State selectedSingleId: string = '';
   @State selectedSummaryIds: string[] = [];
@@ -30,18 +33,34 @@ struct WidgetPreview {
   private async load(): Promise<void> {
     try {
       await this.store.init(getContext(this) as common.UIAbilityContext);
+      await this.loadCards();
       this.readError = '';
-      this.loadState();
-      MatterServices.requestCardRefresh();
+      MatterServices.requestCardRefresh().catch(() => {});
     } catch (error) {
       this.readError = matterErrorMessage(error as Error);
     }
   }
 
+  private async loadCards(): Promise<void> {
+    const context = getContext(this) as common.UIAbilityContext;
+    const cards = CardServices.get(context);
+    await cards.init();
+    this.cards = await cards.list();
+    this.loadState();
+  }
+
   private loadState(): void {
     this.matters = this.store.activeMatters();
-    this.selectedSingleId = this.store.selectedSingleCardMatterId();
-    this.selectedSummaryIds = this.store.selectedSummaryCardMatterIds();
+    const single = this.cards.find((card: CardInstance) =>
+      card.cardType === 'single' || card.cardType === 'legacy');
+    this.selectedSingleId = single && single.config.matterId
+      ? single.config.matterId
+      : this.store.selectedSingleCardMatterId();
+    const summary = this.cards.find((card: CardInstance) =>
+      card.cardType === 'summary' || card.cardType === 'legacy');
+    this.selectedSummaryIds = summary && summary.config.matterIds
+      ? summary.config.matterIds
+      : this.store.selectedSummaryCardMatterIds();
   }
 
   private singleMatter(): Matter | undefined {
@@ -86,8 +105,8 @@ struct WidgetPreview {
     return this.selectedSummaryIds.includes(id);
   }
 
-  private refreshDesktopCards(action?: string): void {
-    const result = MatterServices.requestCardRefresh(action);
+  private async refreshDesktopCards(action?: string): Promise<void> {
+    const result = await MatterServices.requestCardRefresh(action);
     this.getUIContext().getPromptAction().showToast({ message: result.message, duration: 1500 });
   }
 
@@ -196,9 +215,11 @@ struct WidgetPreview {
             .margin({ right: Space.sm, bottom: Space.sm })
             .onClick(() => {
               this.perform(async (): Promise<void> => {
-                await this.store.setSingleCardMatter(matter.id);
-                this.loadState();
-                this.refreshDesktopCards('已更新单事项卡片选择');
+                const context = getContext(this) as common.UIAbilityContext;
+                const updated = await CardServices.get(context).setSingleMatter(matter.id);
+                if (updated === 0) await this.store.setSingleCardMatter(matter.id);
+                await this.loadCards();
+                await this.refreshDesktopCards('已更新单事项卡片选择');
               });
             });
         }, (matter: Matter) => matter.id);
@@ -226,9 +247,11 @@ struct WidgetPreview {
             .margin({ right: Space.sm, bottom: Space.sm })
             .onClick(() => {
               this.perform(async (): Promise<void> => {
-                await this.store.toggleSummaryCardMatter(matter.id);
-                this.loadState();
-                this.refreshDesktopCards('已更新汇总卡片选择');
+                const context = getContext(this) as common.UIAbilityContext;
+                const updated = await CardServices.get(context).toggleSummaryMatter(matter.id);
+                if (updated === 0) await this.store.toggleSummaryCardMatter(matter.id);
+                await this.loadCards();
+                await this.refreshDesktopCards('已更新汇总卡片选择');
               });
             });
         }, (matter: Matter) => matter.id);

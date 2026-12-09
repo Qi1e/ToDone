@@ -3,12 +3,15 @@ import { MatterService } from '../contracts/MatterService';
 import { DefaultMatterService } from '../domain/DefaultMatterService';
 import { MatterStore } from '../store/MatterStore';
 import { CardRefreshResult, refreshKnownCards } from '../widget/CardRefresh';
+import { CardServices } from './CardServices';
 
 export class MatterServices {
   private static service: MatterService = new DefaultMatterService(MatterStore.getInstance());
   private static previewMode: boolean = false;
+  private static context?: common.UIAbilityContext;
 
   static async initialize(context: common.UIAbilityContext): Promise<void> {
+    MatterServices.context = context;
     if (!MatterServices.previewMode) await MatterStore.getInstance().init(context);
   }
 
@@ -26,16 +29,30 @@ export class MatterServices {
     return MatterServices.previewMode;
   }
 
-  static requestCardRefresh(completedAction?: string): CardRefreshResult {
+  static async requestCardRefresh(completedAction?: string): Promise<CardRefreshResult> {
     if (MatterServices.previewMode) {
-      return { requested: 0, message: '预览数据仅保存在内存中' };
+      return { requested: 0, succeeded: 0, failed: 0, message: '预览数据仅保存在内存中' };
+    }
+    if (!MatterServices.context) {
+      return { requested: 0, succeeded: 0, failed: 0, message: '卡片刷新请求未完成，请稍后重试' };
     }
     try {
-      const result = refreshKnownCards(MatterStore.getInstance());
-      return completedAction ? { requested: result.requested, message: completedAction } : result;
+      const cards = CardServices.get(MatterServices.context);
+      await cards.init();
+      const result = await refreshKnownCards(MatterStore.getInstance(), await cards.list());
+      return completedAction ? {
+        requested: result.requested,
+        succeeded: result.succeeded,
+        failed: result.failed,
+        message: completedAction
+      } : result;
     } catch (error) {
-      return { requested: 0, message: completedAction ? completedAction + '，桌面卡片刷新待重试' :
-        '卡片刷新请求未完成，请稍后重试' };
+      return {
+        requested: 0,
+        succeeded: 0,
+        failed: 0,
+        message: completedAction ? completedAction + '，桌面卡片刷新待重试' : '卡片刷新请求未完成，请稍后重试'
+      };
     }
   }
 }
