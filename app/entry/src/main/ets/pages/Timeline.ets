@@ -1,3 +1,4 @@
+import { Colors } from '../common/Theme';
 import { HomeScreen } from '../components/HomeScreen';
 import { HomeTab } from '../components/HomeNavigation';
 
@@ -15,6 +16,10 @@ struct Timeline {
     Column() {
       HomeScreen({ initialTab: HomeTab.Timeline, foreground: this.foreground,
         registerBack: (handler: () => boolean) => { this.handleBack = handler; } })
-    }.width('100%').height('100%')
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Colors.bg)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }

@@ -682,6 +682,8 @@ struct CreateMatter {
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(Colors.bg)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder

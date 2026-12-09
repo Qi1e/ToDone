@@ -189,7 +189,9 @@ struct WidgetPreview {
       .backgroundColor(Colors.bg);
     }
     .hideTitleBar(true)
-    .mode(NavigationMode.Stack);
+    .mode(NavigationMode.Stack)
+    .backgroundColor(Colors.bg)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM]);
   }
 
   @Builder
