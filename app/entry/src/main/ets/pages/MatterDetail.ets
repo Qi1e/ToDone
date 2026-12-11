@@ -39,7 +39,6 @@ struct MatterDetail {
   @State descriptionInput: string = '';
   @State customCounterInput: string = '';
   @State noteInput: string = '';
-  @State checklistInput: string = '';
   @State changedTick: number = 0;
   @State enabledModuleSnapshot: ModuleInstance[] = [];
   @State private matter: Matter | undefined = undefined;
@@ -579,156 +578,89 @@ struct MatterDetail {
       .fontColor(Colors.ink)
       .fontFeature(TABULAR_NUMS);
 
-    Row({ space: Space.sm }) {
-      TextInput({ placeholder: '列表项', text: this.checklistInput })
-        .constraintSize({ minHeight: 40 })
-        .fontSize(TypeSize.body)
-        .fontColor(Colors.ink)
-        .placeholderColor(Colors.inkMuted)
-        .caretColor(Colors.red)
-        .backgroundColor(Colors.wash)
-        .borderRadius(Radius.card)
-        .padding({ left: Space.md, right: Space.md })
-        .layoutWeight(1)
-        .onChange((value: string) => {
-          this.checklistInput = value;
-        });
-      Button('添加')
-        .type(ButtonType.Normal)
-        .constraintSize({ minHeight: 40 })
-        .fontSize(TypeSize.body)
-        .fontWeight(TypeWeight.semibold)
-        .fontColor(Colors.ink)
-        .backgroundColor(Colors.wash)
-        .borderRadius(Radius.card)
-        .padding({ left: Space.lg, right: Space.lg })
-        .onClick(() => {
-          this.perform(async (): Promise<void> => {
-            await this.store.addChecklistItem(this.matterId, this.checklistInput);
-            this.checklistInput = '';
-            this.refreshOnly();
-            this.refreshCards('已添加列表项');
-          });
-        });
+    if (this.store.checklistItemsFor(this.matterId).length === 0) {
+      Text('暂无列表项，点击右上角「编辑」添加')
+        .fontSize(TypeSize.bodySmall)
+        .fontWeight(TypeWeight.regular)
+        .fontColor(Colors.inkSoft)
+        .width('100%');
+    } else {
+      ForEach(this.store.checklistItemsFor(this.matterId), (item: ChecklistItem) => {
+        this.ChecklistItemRow(item);
+      }, (item: ChecklistItem) => item.id + '_' + (item.completed ? '1' : '0'));
     }
-    .width('100%');
-
-    Button('添加独立事项')
-      .type(ButtonType.Normal)
-      .width('100%')
-      .constraintSize({ minHeight: 40 })
-      .fontSize(TypeSize.body)
-      .fontWeight(TypeWeight.semibold)
-      .fontColor(Colors.ink)
-      .backgroundColor(Colors.wash)
-      .borderRadius(Radius.card)
-      .onClick(() => {
-        router.pushUrl({
-          url: 'pages/CreateMatter',
-          params: { ownerMatterId: this.matterId }
-        });
-      });
-
-    this.AvailableMatterLinks();
-
-    ForEach(this.store.checklistItemsFor(this.matterId), (item: ChecklistItem) => {
-      this.ChecklistItemRow(item);
-    }, (item: ChecklistItem) => item.id);
   }
 
-  @Builder
-  private AvailableMatterLinks() {
-    if (this.linkableMatters().length > 0) {
-      Column({ space: Space.sm }) {
-        Text('关联已有事项')
-          .fontSize(TypeSize.bodySmall)
-          .fontWeight(TypeWeight.regular)
-          .fontColor(Colors.inkSoft);
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(this.linkableMatters(), (matter: Matter) => {
-            Button(matter.title)
-              .type(ButtonType.Normal)
-              .constraintSize({ minHeight: 40 })
-              .fontSize(TypeSize.bodySmall)
-              .fontWeight(TypeWeight.regular)
-              .fontColor(Colors.ink)
-              .backgroundColor(Colors.wash)
-              .borderRadius(Radius.card)
-              .padding({ left: Space.md, right: Space.md })
-              .margin({ right: Space.sm, bottom: Space.sm })
-              .onClick(() => {
-                this.perform(async (): Promise<void> => {
-                  await this.store.addMatterListEntry(this.matterId, matter.id);
-                  this.refreshOnly();
-                  this.refreshCards('已关联事项');
-                });
-              });
-          }, (matter: Matter) => matter.id);
-        }
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start);
+  private openLinkedMatter(item: ChecklistItem): void {
+    const linked = this.store.linkedMatterFor(item);
+    if (linked) {
+      router.pushUrl({
+        url: 'pages/MatterDetail',
+        params: { matterId: linked.id }
+      });
     }
+  }
+
+  private toggleChecklist(item: ChecklistItem): void {
+    this.perform(async (): Promise<void> => {
+      await this.store.toggleChecklistItem(item.id);
+      this.refreshOnly();
+      this.refreshCards('已更新列表项');
+    });
   }
 
   @Builder
   private ChecklistItemRow(item: ChecklistItem) {
     if (item.entryType === 'matter_ref') {
-      Row({ space: Space.sm }) {
-        if (this.linkedMatterClusterColor(item)) {
-          Column()
-            .width(8)
-            .height(8)
-            .borderRadius(4)
-            .backgroundColor(this.linkedMatterClusterColor(item) ?? Colors.ink);
-        }
-        Column({ space: Space.xs }) {
-          Text(this.linkedMatterTitle(item))
-            .fontSize(TypeSize.body)
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: Space.sm }) {
+          if (this.linkedMatterClusterColor(item)) {
+            Column()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(this.linkedMatterClusterColor(item) ?? Colors.ink);
+          }
+          Column({ space: Space.xs }) {
+            Text(this.linkedMatterTitle(item))
+              .fontSize(TypeSize.body)
+              .fontWeight(TypeWeight.semibold)
+              .fontColor(Colors.ink)
+              .textAlign(TextAlign.Start)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            Text(this.linkedMatterPrimary(item))
+              .fontSize(TypeSize.meta)
+              .fontWeight(TypeWeight.regular)
+              .fontColor(Colors.inkMuted)
+              .fontFeature(TABULAR_NUMS)
+              .textAlign(TextAlign.Start)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+          Text('打开')
+            .fontSize(TypeSize.bodySmall)
             .fontWeight(TypeWeight.semibold)
             .fontColor(Colors.ink)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(this.linkedMatterPrimary(item))
-            .fontSize(TypeSize.meta)
-            .fontWeight(TypeWeight.regular)
-            .fontColor(Colors.inkMuted)
-            .fontFeature(TABULAR_NUMS)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
+            .opacity(this.hasLinkedMatter(item) ? 1 : 0.4);
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
-        Button('打开')
-          .type(ButtonType.Normal)
-          .constraintSize({ minHeight: 40 })
-          .fontSize(TypeSize.bodySmall)
-          .fontWeight(TypeWeight.semibold)
-          .fontColor(Colors.ink)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(Radius.card)
-          .padding({ left: Space.sm, right: Space.sm })
-          .enabled(this.hasLinkedMatter(item))
-          .opacity(this.hasLinkedMatter(item) ? 1 : 0.4)
-          .onClick(() => {
-            const linked = this.store.linkedMatterFor(item);
-            if (linked) {
-              router.pushUrl({
-                url: 'pages/MatterDetail',
-                params: { matterId: linked.id }
-              });
-            }
-          });
-        this.DeleteChecklistButton(item);
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
       }
       .width('100%')
-      .constraintSize({ minHeight: 48 })
-      .alignItems(VerticalAlign.Center)
-      .padding({ top: Space.xs, bottom: Space.xs })
-      .border({ width: { top: 1 }, color: Colors.hairline });
+      .constraintSize({ minHeight: 52 })
+      .padding({ left: 0, right: 0, top: Space.sm, bottom: Space.sm })
+      .backgroundColor(Color.Transparent)
+      .borderRadius(Radius.card)
+      .border({ width: { top: 1 }, color: Colors.hairline })
+      .enabled(this.hasLinkedMatter(item))
+      .accessibilityText(this.hasLinkedMatter(item) ? '打开关联事项 ' + this.linkedMatterTitle(item) : this.linkedMatterTitle(item))
+      .onClick(() => this.openLinkedMatter(item));
     } else {
-      Row({ space: Space.xs }) {
-        Button() {
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: Space.md }) {
           Stack({ alignContent: Alignment.Center }) {
             Column()
               .width(20)
@@ -745,62 +677,30 @@ struct MatterDetail {
           }
           .width(20)
           .height(20);
+          Text(item.title)
+            .fontSize(TypeSize.body)
+            .fontWeight(TypeWeight.regular)
+            .fontColor(item.completed ? Colors.inkMuted : Colors.ink)
+            .decoration({ type: item.completed ? TextDecorationType.LineThrough : TextDecorationType.None })
+            .textAlign(TextAlign.Start)
+            .layoutWeight(1);
         }
-        .type(ButtonType.Normal)
-        .width(48)
-        .height(48)
-        .backgroundColor(Color.Transparent)
-        .borderRadius(Radius.card)
-        .margin({ left: -14 })
-        .accessibilityText(item.completed ? '标记为未完成' : '标记为已完成')
-        .onClick(() => {
-          this.perform(async (): Promise<void> => {
-            await this.store.toggleChecklistItem(item.id);
-            this.refreshOnly();
-            this.refreshCards('已更新列表项');
-          });
-        });
-        Text(item.title)
-          .fontSize(TypeSize.body)
-          .fontWeight(TypeWeight.regular)
-          .fontColor(item.completed ? Colors.inkMuted : Colors.ink)
-          .decoration({ type: item.completed ? TextDecorationType.LineThrough : TextDecorationType.None })
-          .layoutWeight(1);
-        this.DeleteChecklistButton(item);
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
       }
       .width('100%')
       .constraintSize({ minHeight: 48 })
-      .alignItems(VerticalAlign.Center)
-      .border({ width: { top: 1 }, color: Colors.hairline });
-    }
-  }
-
-  @Builder
-  private DeleteChecklistButton(item: ChecklistItem) {
-    Button('删除')
-      .type(ButtonType.Normal)
-      .constraintSize({ minHeight: 40 })
-      .fontSize(TypeSize.bodySmall)
-      .fontWeight(TypeWeight.semibold)
-      .fontColor(Colors.red)
+      .padding({ left: 0, right: 0, top: Space.sm, bottom: Space.sm })
       .backgroundColor(Color.Transparent)
       .borderRadius(Radius.card)
-      .padding({ left: Space.sm, right: Space.sm })
-      .onClick(() => {
-        this.perform(async (): Promise<void> => {
-          await this.store.deleteChecklistItem(item.id);
-          this.refreshOnly();
-          this.refreshCards('已删除列表项');
-        });
-      });
+      .border({ width: { top: 1 }, color: Colors.hairline })
+      .accessibilityText((item.completed ? '已完成，点击取消勾选 ' : '未完成，点击勾选 ') + item.title)
+      .onClick(() => this.toggleChecklist(item));
+    }
   }
 
   private hasLinkedMatter(item: ChecklistItem): boolean {
     return this.store.linkedMatterFor(item) !== undefined;
-  }
-
-  private linkableMatters(): Matter[] {
-    return this.store.availableMatterLinks(this.matterId);
   }
 
   private linkedMatterTitle(item: ChecklistItem): string {
