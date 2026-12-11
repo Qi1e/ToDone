@@ -6,6 +6,13 @@ export interface DeckLocation {
   endLift: number; // 末尾回弹时整叠卡片共同上移的距离。
 }
 
+// 展开态各结构档位的完整高度（不含裁切，由高到低降级以避免切半行字）。
+export interface CardExpandProfile {
+  full: number;
+  noFootnote: number;
+  singleBlock: number;
+}
+
 // 卡堆的坐标始终从日历下边缘开始。优先铺满当前可读信息区，上方已翻卡紧凑叠放。
 const PAIR_GAP: number = 7;
 const SAME_CLUSTER_GAP: number = 4;
@@ -18,11 +25,14 @@ const CORNER_OVERLAP: number = 24;
 const UPCOMING_LAYERS: number = 8;
 const BOTTOM_PILE_STEP: number = 14;
 const MIN_TURN: number = 48;
+const NEXT_PEEK: number = 56;
 
 interface DeckStop {
   top: number;
   upper: number;
   read: number;
+  firstFace: number;
+  secondFace: number;
   history: number[]; // 从近到远，各张后卡的上沿。
   upcoming: number[]; // 中央两张以下的卡沿。
 }
@@ -34,13 +44,24 @@ export class CardStackLayout {
   limit: number = 0;
   private maxEndLift: number;
   private faces: number[] = [];
+  private expandedFaces: number[] = [];
+  private resolvedTiers: number[] = [];
+  private expandEnabled: boolean = false;
   private clusterIds: string[] = [];
   private hasClusters: boolean = false;
   private stops: DeckStop[] = [];
   private starts: number[] = [];
   private readEnds: number[] = [];
 
-  constructor(viewport: number, bottomInset: number, heights: number[], pageHeight: number = viewport, clusterIds?: string[]) {
+  constructor(
+    viewport: number,
+    bottomInset: number,
+    heights: number[],
+    pageHeight: number = viewport,
+    clusterIds?: string[],
+    expandedHeights?: number[],
+    expandProfiles?: CardExpandProfile[]
+  ) {
     this.viewport = Math.max(0, viewport);
     const usable = Math.max(0, this.viewport - bottomInset);
     this.inset = Math.min(8, usable * 0.03);
@@ -48,15 +69,44 @@ export class CardStackLayout {
     this.faces = heights.map((h: number) => h > 0 ? h : this.step - 6);
     this.clusterIds = clusterIds ? clusterIds.slice() : [];
     this.hasClusters = clusterIds !== undefined;
+    this.expandEnabled = expandedHeights !== undefined || expandProfiles !== undefined;
+    this.resolvedTiers = this.faces.map(() => 0);
+
+    if (this.expandEnabled) {
+      this.expandedFaces = this.resolveExpandedFaces(usable, expandedHeights, expandProfiles);
+    } else {
+      this.expandedFaces = this.faces.slice();
+    }
+
     const last = heights.length - 1;
-    this.maxEndLift = Math.min(MAX_END_LIFT, usable * 0.1, (this.faces[last] ?? 0) / 4);
-    for (let i = 0; i <= last; i++) {
-      const stop = this.makeStop(i, usable);
-      this.stops.push(stop);
-      if (this.tailFitsFrom(i, stop.top, usable)) {
-        break;
+    const lastFace = this.expandEnabled ? (this.expandedFaces[last] ?? 0) : (this.faces[last] ?? 0);
+    this.maxEndLift = Math.min(MAX_END_LIFT, usable * 0.1, lastFace / 4);
+
+    if (this.expandEnabled) {
+      // D5：启用展开时落点延续到 max(0, n-2)，确保最后一张也能进入居中展开；
+      // 仅当末两张合计仍超出可读区时额外补末张落点，保证可滚到末张底部。
+      const maxStop = Math.max(0, last - 1);
+      for (let i = 0; i <= maxStop; i++) {
+        this.stops.push(this.makeStop(i, usable));
+      }
+      if (last >= 1 && this.stops.length > 0) {
+        const tailStop = this.stops[this.stops.length - 1];
+        const bottom = Math.max(0, usable - END_GAP);
+        const tailBottom = tailStop.top + tailStop.upper + this.pairGapAfter(maxStop) + tailStop.secondFace;
+        if (tailBottom > bottom + 0.5) {
+          this.stops.push(this.makeStop(last, usable));
+        }
+      }
+    } else {
+      for (let i = 0; i <= last; i++) {
+        const stop = this.makeStop(i, usable);
+        this.stops.push(stop);
+        if (this.tailFitsFrom(i, stop.top, usable)) {
+          break;
+        }
       }
     }
+
     let start = 0;
     for (let i = 0; i < this.stops.length; i++) {
       this.starts.push(start);
@@ -67,6 +117,115 @@ export class CardStackLayout {
         start = this.limit + Math.max(MIN_TURN, travel);
       }
     }
+  }
+
+  private stopTopFor(index: number, usable: number): number {
+    const bottom = Math.max(0, usable - END_GAP);
+    const above = Math.min(HISTORY_LIMIT, index);
+    const room = Math.max(1, bottom - this.inset);
+    const strip = Math.min(HISTORY_PEEK, room * 0.08);
+    return this.inset + above * strip;
+  }
+
+  private pairBudgetAt(index: number, usable: number): number {
+    const last = this.faces.length - 1;
+    const bottom = Math.max(0, usable - END_GAP);
+    const top = this.stopTopFor(index, usable);
+    const avail = Math.max(1, bottom - top);
+    if (index + 1 > last) {
+      return avail;
+    }
+    const gap12 = this.pairGapAfter(index);
+    const hasThird = index + 2 <= last;
+    const nextReserve = hasThird
+      ? this.pairGapAfter(index + 1) + Math.min(this.faces[index + 2], NEXT_PEEK)
+      : 0;
+    return Math.max(1, avail - gap12 - nextReserve);
+  }
+
+  private tierHeight(profile: CardExpandProfile, compact: number, tier: number): number {
+    if (tier === 0) return Math.max(compact, profile.full);
+    if (tier === 1) return Math.max(compact, profile.noFootnote);
+    return Math.max(compact, profile.singleBlock);
+  }
+
+  private resolveExpandedFaces(
+    usable: number,
+    expandedHeights?: number[],
+    expandProfiles?: CardExpandProfile[]
+  ): number[] {
+    const n = this.faces.length;
+    const resolved: number[] = [];
+    const profiles: CardExpandProfile[] = [];
+    for (let i = 0; i < n; i++) {
+      const compact = this.faces[i];
+      const profile = expandProfiles && expandProfiles[i] ? expandProfiles[i] : undefined;
+      const raw = expandedHeights && expandedHeights[i] !== undefined && expandedHeights[i] > 0
+        ? Math.max(compact, expandedHeights[i])
+        : (profile && profile.full > 0 ? Math.max(compact, profile.full) : compact);
+      if (profile) {
+        const cleanProfile: CardExpandProfile = {
+          full: Math.max(compact, profile.full > 0 ? profile.full : raw),
+          noFootnote: Math.max(compact, profile.noFootnote > 0 ? profile.noFootnote : raw),
+          singleBlock: Math.max(compact, profile.singleBlock > 0 ? profile.singleBlock : compact)
+        };
+        profiles.push(cleanProfile);
+        resolved.push(cleanProfile.full);
+      } else {
+        profiles.push({ full: raw, noFootnote: raw, singleBlock: compact });
+        resolved.push(raw);
+      }
+    }
+
+    if (n === 0 || usable <= 0) {
+      return resolved;
+    }
+
+    // 共享两卡总高度预算：若一对卡片之和超出可用预算，优先对较高那张做结构降级（去脚注 → 单块），
+    // 一短一长时高卡可自然借用短卡留出的空间，不切半行字。
+    const hasExplicitProfiles = expandProfiles !== undefined;
+    if (hasExplicitProfiles && n >= 2) {
+      for (let i = 0; i < n - 1; i++) {
+        const budget = this.pairBudgetAt(i, usable);
+        while (resolved[i] + resolved[i + 1] > budget + 0.5) {
+          const canLeft = this.resolvedTiers[i] < 2 &&
+            this.tierHeight(profiles[i], this.faces[i], this.resolvedTiers[i] + 1) < resolved[i] - 0.5;
+          const canRight = this.resolvedTiers[i + 1] < 2 &&
+            this.tierHeight(profiles[i + 1], this.faces[i + 1], this.resolvedTiers[i + 1] + 1) < resolved[i + 1] - 0.5;
+          if (!canLeft && !canRight) {
+            break;
+          }
+          const target = canLeft && (!canRight || resolved[i] >= resolved[i + 1]) ? i : i + 1;
+          this.resolvedTiers[target] = this.resolvedTiers[target] + 1;
+          resolved[target] = this.tierHeight(profiles[target], this.faces[target], this.resolvedTiers[target]);
+        }
+      }
+    }
+
+    // 若仍超出（例如未传 profile 或极端小屏），再按水填法按预算收口，保底不低于 compact。
+    if (n >= 2) {
+      for (let i = 0; i < n - 1; i++) {
+        const budget = this.pairBudgetAt(i, usable);
+        if (resolved[i] + resolved[i + 1] <= budget + 0.5) {
+          continue;
+        }
+        if (budget <= this.faces[i] + this.faces[i + 1]) {
+          resolved[i] = this.faces[i];
+          resolved[i + 1] = this.faces[i + 1];
+          continue;
+        }
+        const half = Math.floor(budget / 2);
+        if (resolved[i] <= half) {
+          resolved[i + 1] = Math.max(this.faces[i + 1], Math.min(resolved[i + 1], budget - resolved[i]));
+        } else if (resolved[i + 1] <= half) {
+          resolved[i] = Math.max(this.faces[i], Math.min(resolved[i], budget - resolved[i + 1]));
+        } else {
+          resolved[i] = Math.max(this.faces[i], half);
+          resolved[i + 1] = Math.max(this.faces[i + 1], budget - resolved[i]);
+        }
+      }
+    }
+    return resolved;
   }
 
   pairGapAfter(index: number): number {
@@ -105,14 +264,15 @@ export class CardStackLayout {
       history.push(top - d * strip);
     }
 
-    const firstFace = this.faces[index];
-    const avail = Math.max(1, bottom - top);
+    const firstFace = this.expandEnabled ? this.expandedFaces[index] : this.faces[index];
     const hasNext = index + 1 <= last;
+    const secondFace = hasNext ? (this.expandEnabled ? this.expandedFaces[index + 1] : this.faces[index + 1]) : 0;
+    const avail = Math.max(1, bottom - top);
     const gap = hasNext ? this.pairGapAfter(index) : 0;
     let upper = firstFace;
     if (firstFace > avail) {
       if (hasNext) {
-        const nextPeek = Math.min(this.faces[index + 1], 64, avail * 0.28);
+        const nextPeek = Math.min(secondFace, 64, avail * 0.28);
         upper = Math.max(1, avail - gap - nextPeek);
       } else {
         upper = avail;
@@ -122,7 +282,7 @@ export class CardStackLayout {
 
     const upcoming: number[] = [];
     if (index + 2 <= last) {
-      let cursor = top + upper + gap + this.faces[index + 1] + this.pairGapAfter(index + 1);
+      let cursor = top + upper + gap + secondFace + this.pairGapAfter(index + 1);
       const pileStart = Math.max(top + upper + gap, bottom - 28);
       let pileLayer = 0;
       const maxD = Math.min(last - index, UPCOMING_LAYERS + 2);
@@ -138,7 +298,7 @@ export class CardStackLayout {
         }
       }
     }
-    return { top, upper, read, history, upcoming };
+    return { top, upper, read, firstFace, secondFace, history, upcoming };
   }
 
   clamp(offset: number): number {
@@ -167,8 +327,52 @@ export class CardStackLayout {
     return this.clamp(this.starts[bounded]);
   }
 
-  faceHeight(index: number): number {
+  compactFace(index: number): number {
     return this.faces[index] ?? this.step;
+  }
+
+  expandedFace(index: number): number {
+    return this.expandedFaces[index] ?? this.compactFace(index);
+  }
+
+  // 返回卡片经预算求解后的结构档位：0 完整 / 1 去脚注 / 2 单块+脚注
+  resolvedTier(index: number): number {
+    return this.resolvedTiers[index] ?? 0;
+  }
+
+  isExpandEnabled(): boolean {
+    return this.expandEnabled;
+  }
+
+  /** @deprecated 优先使用 faceAt / compactFace */
+  faceHeight(index: number): number {
+    return this.compactFace(index);
+  }
+
+  expansionAt(depth: number): number {
+    if (!this.expandEnabled) return 0;
+    if (depth >= 0 && depth <= 1) return 1;
+    if (depth > -1 && depth < 0) return 1 + depth;
+    if (depth > 1 && depth < 2) return 2 - depth;
+    return 0;
+  }
+
+  private restingFace(index: number, stopIndex: number): number {
+    if (!this.expandEnabled) return this.compactFace(index);
+    const stop = this.stops[stopIndex];
+    if (!stop) return this.compactFace(index);
+    if (index === stopIndex) return stop.firstFace;
+    if (index === stopIndex + 1) return stop.secondFace;
+    return this.compactFace(index);
+  }
+
+  faceAt(index: number, at: DeckLocation): number {
+    const startFace = this.restingFace(index, at.index);
+    if (!this.expandEnabled || at.turn === 0 || !this.stops[at.index + 1]) {
+      return startFace;
+    }
+    const endFace = this.restingFace(index, at.index + 1);
+    return startFace + (endFace - startFace) * at.turn;
   }
 
   locate(value: number): DeckLocation {
@@ -230,37 +434,87 @@ export class CardStackLayout {
     return start + (end - start) * t;
   }
 
+  private frontPivot(at: DeckLocation): number {
+    if (this.faces.length === 0) return 0;
+    const raw = at.turn > 0 ? at.index + 1 : at.index;
+    return Math.max(0, Math.min(this.faces.length - 1, raw));
+  }
+
+  zIndexAt(index: number, at: DeckLocation): number {
+    const count = this.faces.length;
+    if (count === 0) return 0;
+    const pivot = this.frontPivot(at);
+    if (index <= pivot) {
+      return (count - (pivot - index)) * 2;
+    }
+    return (count - (index - pivot)) * 2 - 1;
+  }
+
   private coveringEdge(index: number, at: DeckLocation): number {
     let edge = this.sheetTop(index + 1, at);
     if (index < at.index - 1) edge = Math.min(edge, this.sheetTop(at.index, at));
     return edge;
   }
 
+  private coveringBottom(index: number, at: DeckLocation): number {
+    const pivot = this.frontPivot(at);
+    let bottom = Number.NEGATIVE_INFINITY;
+    for (let j = pivot; j < index; j++) {
+      bottom = Math.max(bottom, this.sheetTop(j, at) + this.faceAt(j, at));
+    }
+    return bottom;
+  }
+
   private underFront(index: number, at: DeckLocation): boolean {
-    return index < at.index;
+    return index < this.frontPivot(at);
+  }
+
+  private underUpper(index: number, at: DeckLocation): boolean {
+    return index > this.frontPivot(at);
   }
 
   paintTop(index: number, at: DeckLocation): number {
+    if (index < 0 || index >= this.faces.length) return 0;
     const top = this.sheetTop(index, at);
     if (this.underFront(index, at)) {
       const exposed = Math.max(0, this.coveringEdge(index, at) - top);
       return Math.max(0, top - Math.min(PAIR_GAP, exposed));
     }
-    return Math.max(0, top - PAIR_GAP);
+    const face = this.faceAt(index, at);
+    const rawTop = Math.max(0, top - Math.min(PAIR_GAP, Math.max(0, this.viewport - top)));
+    if (this.underUpper(index, at)) {
+      const sheetBottom = Math.min(this.viewport, top + face);
+      const coverBottom = this.coveringBottom(index, at);
+      const exposed = Math.max(0, sheetBottom - coverBottom);
+      const end = Math.min(this.viewport, top + face + Math.min(PAIR_GAP, exposed));
+      const overlap = Math.min(CORNER_OVERLAP, 2 * exposed);
+      return Math.max(rawTop, Math.min(end, coverBottom - overlap));
+    }
+    return rawTop;
   }
 
   paintHeight(index: number, at: DeckLocation): number {
     if (index < 0 || index >= this.faces.length) return 0;
     const top = this.sheetTop(index, at);
-    let end = Math.min(this.viewport, top + this.faceHeight(index) + PAIR_GAP);
-    if (index + 1 < this.faces.length) {
-      const front = this.coveringEdge(index, at);
-      // 后卡的完整卡身延伸到前卡圆角下面。裁去已被盖住的部分，避免长卡从下一张底部穿出来。
-      let overlap = this.faceHeight(index + 1);
-      if (this.underFront(index, at)) overlap = Math.min(CORNER_OVERLAP, 2 * Math.max(0, front - top));
-      else if (index === at.index) overlap = CORNER_OVERLAP;
-      end = Math.min(end, front + overlap);
+    const face = this.faceAt(index, at);
+    if (this.underFront(index, at)) {
+      let end = Math.min(this.viewport, top + face + PAIR_GAP);
+      if (index + 1 < this.faces.length) {
+        const front = this.coveringEdge(index, at);
+        // 上方历史卡的卡身延伸到前卡圆角下面。裁去已被盖住的部分，避免长卡从下一张底部穿出来。
+        const overlap = Math.min(CORNER_OVERLAP, 2 * Math.max(0, front - top));
+        end = Math.min(end, front + overlap);
+      }
+      return Math.max(0, end - this.paintTop(index, at));
     }
+    if (this.underUpper(index, at)) {
+      const sheetBottom = Math.min(this.viewport, top + face);
+      const coverBottom = this.coveringBottom(index, at);
+      const exposed = Math.max(0, sheetBottom - coverBottom);
+      const end = Math.min(this.viewport, top + face + Math.min(PAIR_GAP, exposed));
+      return Math.max(0, end - this.paintTop(index, at));
+    }
+    const end = Math.min(this.viewport, top + face + PAIR_GAP);
     return Math.max(0, end - this.paintTop(index, at));
   }
 

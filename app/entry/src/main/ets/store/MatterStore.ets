@@ -7,6 +7,7 @@ import {
 } from '../contracts/TimelineService';
 import { MatterRepository } from '../contracts/MatterService';
 import { MatterOperation, MatterSnapshot } from '../contracts/MatterPersistence';
+import { buildCardInsight, CardInsight } from '../domain/CardInsight';
 import { DefaultTimelineService } from '../domain/DefaultTimelineService';
 import { MatterOrganizationSnapshot, MatterPlacementOutcome, MatterState } from '../domain/MatterState';
 import { MatterDataError, emptyMatterState } from '../domain/MatterSnapshot';
@@ -486,6 +487,10 @@ export class MatterStore implements MatterRepository {
 
   cardCompactSummary(matter: Matter): string {
     return this.view().cardCompactSummary(matter);
+  }
+
+  cardInsight(matter: Matter, now: number = Date.now()): CardInsight {
+    return buildCardInsight(this.view(), matter, now);
   }
 
   cardShortMetric(matter: Matter): string {

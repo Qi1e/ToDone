@@ -19,18 +19,6 @@ interface CalendarDayCell {
   disabled: boolean;
 }
 
-interface QuickDatePreset {
-  label: string;
-  daysOffset?: number;
-  monthsOffset?: number;
-}
-
-interface QuickTimePreset {
-  label: string;
-  hour: number;
-  minute: number;
-}
-
 enum ActiveDrawer {
   None = 'none',
   StartDay = 'start_day',
@@ -48,27 +36,6 @@ enum ActivePopup {
 
 const WEEKDAY_HEADERS: string[] = ['一', '二', '三', '四', '五', '六', '日'];
 const WEEKDAY_CN: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-const FUTURE_PRESETS: QuickDatePreset[] = [
-  { label: '今天', daysOffset: 0 },
-  { label: '明天', daysOffset: 1 },
-  { label: '3天后', daysOffset: 3 },
-  { label: '1周后', daysOffset: 7 },
-  { label: '1月后', monthsOffset: 1 }
-];
-const PAST_PRESETS: QuickDatePreset[] = [
-  { label: '今天', daysOffset: 0 },
-  { label: '昨天', daysOffset: -1 },
-  { label: '3天前', daysOffset: -3 },
-  { label: '1周前', daysOffset: -7 },
-  { label: '1月前', monthsOffset: -1 }
-];
-const TIME_PRESETS: QuickTimePreset[] = [
-  { label: '09:00', hour: 9, minute: 0 },
-  { label: '12:00', hour: 12, minute: 0 },
-  { label: '14:00', hour: 14, minute: 0 },
-  { label: '18:00', hour: 18, minute: 0 },
-  { label: '21:00', hour: 21, minute: 0 }
-];
 const REMINDER_ITEMS: number[] = [-1].concat(TIMELINE_REMINDER_MINUTES);
 const REPEAT_ITEMS: TimelineRepeat[] = [
   TimelineRepeat.None,
@@ -84,23 +51,6 @@ const MONTH_ROWS: number[][] = [
 ];
 const TIME_WHEEL_HEIGHT: number = 152;
 const TIME_SELECTION_HEIGHT: number = 36;
-
-function addMonthsClamped(base: Date, deltaMonths: number): Date {
-  const targetYear = base.getFullYear();
-  const targetMonth = base.getMonth() + deltaMonths;
-  const firstOfTarget = new Date(targetYear, targetMonth, 1);
-  const lastDay = new Date(firstOfTarget.getFullYear(), firstOfTarget.getMonth() + 1, 0).getDate();
-  const clampedDay = Math.min(base.getDate(), lastDay);
-  return new Date(
-    firstOfTarget.getFullYear(),
-    firstOfTarget.getMonth(),
-    clampedDay,
-    base.getHours(),
-    base.getMinutes(),
-    0,
-    0
-  );
-}
 
 @Component
 export struct MatterDateEditor {
@@ -200,35 +150,6 @@ export struct MatterDateEditor {
         this.syncCalendarView(this.startAt);
       }
     }
-    this.onChanged();
-  }
-
-  private presets(): QuickDatePreset[] {
-    return this.dayCountMode === 'elapsed' ? PAST_PRESETS : FUTURE_PRESETS;
-  }
-
-  private presetTimestamp(preset: QuickDatePreset): number {
-    const cur = new Date(this.startAt);
-    const now = new Date();
-    now.setHours(cur.getHours(), cur.getMinutes(), 0, 0);
-    if (preset.monthsOffset !== undefined) {
-      return addMonthsClamped(now, preset.monthsOffset).getTime();
-    }
-    const next = new Date(now.getTime());
-    next.setDate(next.getDate() + (preset.daysOffset ?? 0));
-    return next.getTime();
-  }
-
-  private isPresetSelected(preset: QuickDatePreset): boolean {
-    return isSameLocalDay(this.startAt, this.presetTimestamp(preset));
-  }
-
-  private applyPreset(preset: QuickDatePreset): void {
-    const nextStamp = this.presetTimestamp(preset);
-    const duration = Math.max(3600000, this.endAt - this.startAt);
-    this.startAt = nextStamp;
-    this.endAt = nextStamp + duration;
-    this.syncCalendarView(nextStamp);
     this.onChanged();
   }
 
@@ -477,30 +398,13 @@ export struct MatterDateEditor {
       }
     }
     .width('100%');
-
-    Flex({ wrap: FlexWrap.Wrap }) {
-      ForEach(this.presets(), (preset: QuickDatePreset) => {
-        Button(preset.label)
-          .type(ButtonType.Normal)
-          .constraintSize({ minHeight: 32 })
-          .fontSize(TypeSize.meta)
-          .fontWeight(this.isPresetSelected(preset) ? TypeWeight.semibold : TypeWeight.regular)
-          .fontColor(this.isPresetSelected(preset) ? Colors.bg : Colors.inkSoft)
-          .backgroundColor(this.isPresetSelected(preset) ? Colors.ink : Colors.wash)
-          .borderRadius(Radius.chip)
-          .padding({ left: Space.sm, right: Space.sm })
-          .margin({ right: Space.xs, bottom: Space.xs })
-          .onClick(() => this.applyPreset(preset));
-      }, (preset: QuickDatePreset) => `${this.dayCountMode}_${preset.label}`);
-    }
-    .width('100%');
   }
 
   @Builder
   private RangeRows() {
     Column({ space: 2 }) {
-      this.RangeEndpointRow('开始', this.startAt, ActiveDrawer.StartDay, ActiveDrawer.StartClock);
-      this.RangeEndpointRow('结束', this.endAt, ActiveDrawer.EndDay, ActiveDrawer.EndClock);
+      this.RangeEndpointRow('开始', false, ActiveDrawer.StartDay, ActiveDrawer.StartClock);
+      this.RangeEndpointRow('结束', true, ActiveDrawer.EndDay, ActiveDrawer.EndClock);
       Text(this.durationHint())
         .width('100%')
         .textAlign(TextAlign.End)
@@ -513,14 +417,14 @@ export struct MatterDateEditor {
   }
 
   @Builder
-  private RangeEndpointRow(label: string, stamp: number, dayDrawer: ActiveDrawer, clockDrawer: ActiveDrawer) {
+  private RangeEndpointRow(label: string, isEnd: boolean, dayDrawer: ActiveDrawer, clockDrawer: ActiveDrawer) {
     Row({ space: Space.xs }) {
       Text(label)
         .fontSize(TypeSize.bodySmall)
         .fontColor(Colors.inkSoft);
       Blank();
       Button({ type: ButtonType.Normal }) {
-        Text(this.shortDayLabel(stamp))
+        Text(this.shortDayLabel(isEnd ? this.endAt : this.startAt))
           .fontSize(TypeSize.bodySmall)
           .fontWeight(this.drawer === dayDrawer ? TypeWeight.semibold : TypeWeight.regular)
           .fontColor(this.drawer === dayDrawer ? Colors.ink : Colors.inkSoft)
@@ -532,7 +436,7 @@ export struct MatterDateEditor {
       .borderRadius(Radius.card)
       .onClick(() => this.toggleDrawer(dayDrawer));
       Button({ type: ButtonType.Normal }) {
-        Text(formatClock(stamp))
+        Text(formatClock(isEnd ? this.endAt : this.startAt))
           .fontSize(19)
           .fontWeight(TypeWeight.semibold)
           .fontColor(Colors.ink)
@@ -757,29 +661,6 @@ export struct MatterDateEditor {
   @Builder
   private TimePanel(isEnd: boolean) {
     Column({ space: Space.xs }) {
-      Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(TIME_PRESETS, (preset: QuickTimePreset) => {
-          Button(preset.label)
-            .type(ButtonType.Normal)
-            .constraintSize({ minHeight: 32 })
-            .fontSize(TypeSize.meta)
-            .fontWeight(new Date(isEnd ? this.endAt : this.startAt).getHours() === preset.hour &&
-              new Date(isEnd ? this.endAt : this.startAt).getMinutes() === preset.minute
-              ? TypeWeight.semibold : TypeWeight.regular)
-            .fontColor(new Date(isEnd ? this.endAt : this.startAt).getHours() === preset.hour &&
-              new Date(isEnd ? this.endAt : this.startAt).getMinutes() === preset.minute
-              ? Colors.bg : Colors.inkSoft)
-            .backgroundColor(new Date(isEnd ? this.endAt : this.startAt).getHours() === preset.hour &&
-              new Date(isEnd ? this.endAt : this.startAt).getMinutes() === preset.minute
-              ? Colors.ink : Colors.wash)
-            .borderRadius(Radius.chip)
-            .padding({ left: Space.sm, right: Space.sm })
-            .margin({ right: Space.xs, bottom: Space.xs })
-            .onClick(() => this.setClockFor(isEnd, preset.hour, preset.minute));
-        }, (preset: QuickTimePreset) => preset.label);
-      }
-      .width('100%');
-
       Stack({ alignContent: Alignment.Center }) {
         Row()
           .width('100%')

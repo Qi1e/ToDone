@@ -15,6 +15,7 @@ import {
   isLightScheduleMatter,
   matterMatchesDay,
   mattersForDayInState,
+  matterToTimelineBlock,
   stateReminderBlocks,
   stateTimelineBlocks
 } from './MatterSchedule';
@@ -679,10 +680,37 @@ export class MatterState {
       .slice(0, limit);
   }
 
-  todayEventCount(matterId: string): number {
+  todayEventCount(matterId: string, now: number = Date.now()): number {
     return this.state.eventRecords.filter((entry: EventRecordEntry) => {
-      return entry.matterId === matterId && isToday(entry.timestamp);
+      return entry.matterId === matterId && isToday(entry.timestamp, now);
     }).length;
+  }
+
+  eventRecordTotal(matterId: string): number {
+    return this.state.eventRecords.filter((entry: EventRecordEntry) => entry.matterId === matterId).length;
+  }
+
+  lastEventRecord(matterId: string): EventRecordEntry | undefined {
+    const items = this.eventRecordsFor(matterId, 1);
+    return items.length > 0 ? items[0] : undefined;
+  }
+
+  eventDailySeries(matterId: string, days: number, now: number = Date.now()): number[] {
+    const count = Math.max(1, Math.floor(days));
+    const result: number[] = [];
+    for (let i = 0; i < count; i++) result.push(0);
+    const todayStart = localDayStart(now);
+    const firstStart = localDayStart(todayStart, -(count - 1));
+    const endLimit = localDayStart(todayStart, 1);
+    for (const entry of this.state.eventRecords) {
+      if (entry.matterId !== matterId) continue;
+      if (entry.timestamp < firstStart || entry.timestamp >= endLimit) continue;
+      const offset = count - 1 + daysUntil(entry.timestamp, todayStart);
+      if (offset >= 0 && offset < count) {
+        result[offset] = result[offset] + 1;
+      }
+    }
+    return result;
   }
 
   addCounterEntry(matterId: string, value: number, note?: string): void {
@@ -827,10 +855,102 @@ export class MatterState {
       .reduce((total: number, entry: CounterEntry) => total + entry.value, initial);
   }
 
-  counterToday(matterId: string): number {
+  counterToday(matterId: string, now: number = Date.now()): number {
     return this.rawEntriesForCounter(matterId)
-      .filter((entry: CounterEntry) => isToday(entry.timestamp))
+      .filter((entry: CounterEntry) => isToday(entry.timestamp, now))
       .reduce((total: number, entry: CounterEntry) => total + entry.value, 0);
+  }
+
+  counterDailySeries(matterId: string, days: number, now: number = Date.now()): number[] {
+    const count = Math.max(1, Math.floor(days));
+    const result: number[] = [];
+    for (let i = 0; i < count; i++) result.push(0);
+    const todayStart = localDayStart(now);
+    const firstStart = localDayStart(todayStart, -(count - 1));
+    const endLimit = localDayStart(todayStart, 1);
+    for (const entry of this.rawEntriesForCounter(matterId)) {
+      if (entry.timestamp < firstStart || entry.timestamp >= endLimit) continue;
+      const offset = count - 1 + daysUntil(entry.timestamp, todayStart);
+      if (offset >= 0 && offset < count) {
+        result[offset] = result[offset] + entry.value;
+      }
+    }
+    return result;
+  }
+
+  counterLongestStreakDays(matterId: string): number {
+    const entries = this.rawEntriesForCounter(matterId).filter((e: CounterEntry) => e.value > 0);
+    if (entries.length === 0) return 0;
+    const daySet = new Set<number>();
+    for (const entry of entries) {
+      daySet.add(localDayStart(entry.timestamp));
+    }
+    const sorted = Array.from(daySet).sort((a: number, b: number) => a - b);
+    let best = 0;
+    let run = 0;
+    let prevDay = -1;
+    for (let i = 0; i < sorted.length; i++) {
+      const d = sorted[i];
+      if (i > 0 && d === localDayStart(prevDay, 1)) {
+        run++;
+      } else {
+        run = 1;
+      }
+      if (run > best) best = run;
+      prevDay = d;
+    }
+    return best;
+  }
+
+  counterFirstEntryTimestamp(matterId: string): number | undefined {
+    const entries = this.rawEntriesForCounter(matterId);
+    if (entries.length === 0) return undefined;
+    return entries[entries.length - 1].timestamp;
+  }
+
+  lastCounterEntry(matterId: string): CounterEntry | undefined {
+    const entries = this.rawEntriesForCounter(matterId);
+    return entries.length > 0 ? entries[0] : undefined;
+  }
+
+  counterRecentHasNote(matterId: string, limit: number = 5): boolean {
+    const entries = this.rawEntriesForCounter(matterId);
+    const maxCheck = Math.min(limit, entries.length);
+    for (let i = 0; i < maxCheck; i++) {
+      if ((entries[i].note ?? '').trim().length > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  timelineBlockFor(matter: Matter): TimelineBlock | undefined {
+    return matterToTimelineBlock(this.state, matter);
+  }
+
+  rawNoteConfig(matterId: string): NoteConfig {
+    const mod = this.moduleFor(matterId, ModuleType.Note);
+    if (!mod) return { text: '' };
+    const cfg = this.readConfig<NoteConfig>(matterId, ModuleType.Note, { text: '' });
+    return {
+      text: cfg.text ?? '',
+      attachments: copyTimelineAttachments(cfg.attachments)
+    };
+  }
+
+  linkedByMatters(targetMatterId: string): Matter[] {
+    const owners: Matter[] = [];
+    const seen = new Set<string>();
+    for (const item of this.state.checklistItems) {
+      if (item.entryType !== 'matter_ref' || item.targetMatterId !== targetMatterId) continue;
+      if (seen.has(item.matterId)) continue;
+      const owner = this.findMatter(item.matterId);
+      if (owner && !owner.archived) {
+        seen.add(owner.id);
+        owners.push(owner);
+      }
+    }
+    return owners.sort((a: Matter, b: Matter) => a.orderIndex - b.orderIndex);
   }
 
   // Retained for compatibility with data created before the progress module was removed.
@@ -1166,11 +1286,19 @@ export class MatterState {
         const items = this.checklistItemsFor(matter.id);
         parts.push(items.length > 0 ? this.listSummaryText(matter.id) : '列表');
       } else if (module.moduleType === ModuleType.Note) {
-        const noteText = this.getNote(matter.id).trim();
+        const rawText = this.rawNoteConfig(matter.id).text.trim();
+        const descText = (matter.description ?? '').trim();
+        const noteText = rawText.length > 0 ? rawText : this.getNote(matter.id).trim();
+        if (noteText.length > 0 && noteText === descText) {
+          // 备注与说明一致时不重复展示
+          return;
+        }
         if (noteText.length > 0) {
-          parts.push(noteText.length > 18 ? noteText.slice(0, 18) + '…' : noteText);
+          const firstLine = noteText.split('\n')[0].trim();
+          parts.push(firstLine.length > 18 ? firstLine.slice(0, 18) + '…' : firstLine);
         } else {
-          parts.push('备注');
+          const attachments = this.rawNoteConfig(matter.id).attachments ?? [];
+          parts.push(attachments.length > 0 ? `${attachments.length} 个附件` : '备注');
         }
       }
     });

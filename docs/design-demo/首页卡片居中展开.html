@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ToDone 首页卡堆 · 居中展开方案 Demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f5f0e6; --card: #fffcf6; --ink: #1f1d1a; --soft: #5b5650; --muted: #8a847a;
+    --hair: #e7e0d3; --wash: #efe8db; --red: #c7402d; --amber: #b7791f; --green: #2f7a5b;
+    --purple: #7a5ea8; --blue: #3f78c2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9d4ca; font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--ink); display: flex; gap: 32px; justify-content: center; align-items: flex-start; padding: 24px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* 手机外框 */
+  .phone { width: 390px; height: 844px; background: var(--bg); border-radius: 44px; position: relative; overflow: hidden;
+    box-shadow: 0 0 0 10px #1c1c1c, 0 20px 50px rgba(0,0,0,.35); flex: none; user-select: none; }
+  .status { height: 40px; display: flex; justify-content: space-between; align-items: center; padding: 0 28px; font-size: 14px; font-weight: 600; }
+  .head { padding: 4px 22px 0; }
+  .greet { display: flex; align-items: center; justify-content: space-between; }
+  .greet h1 { margin: 0; font-size: 30px; }
+  .add { width: 40px; height: 40px; border-radius: 8px; background: var(--red); color: #fff; display: grid; place-items: center; font-size: 26px; }
+  .month { font-weight: 700; margin: 10px 0 6px; font-size: 16px; }
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; color: var(--soft); }
+  .week b { display: block; font-size: 16px; color: var(--ink); font-weight: 500; margin: 8px auto 0; width: 30px; height: 30px; line-height: 30px; border-radius: 50%; }
+  .week b.today { background: var(--wash); color: var(--red); font-weight: 700; }
+  .filter { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); padding: 12px 22px 6px; border-top: 1px solid var(--hair); margin-top: 10px; }
+
+  .deck { position: absolute; left: 0; right: 0; top: 232px; bottom: 0; overflow: hidden; touch-action: none; cursor: grab; }
+  .deck:active { cursor: grabbing; }
+  .layer { position: absolute; inset: 0; }
+  .dock { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); width: 65%; height: 40px; border-radius: 20px;
+    background: rgba(255,253,248,.96); border: 1px solid var(--hair); box-shadow: 0 4px 14px rgba(0,0,0,.08);
+    display: flex; justify-content: space-around; align-items: center; z-index: 5000; color: var(--soft); font-size: 15px; }
+  .dock span.on { background: var(--wash); border-radius: 12px; padding: 4px 14px; color: var(--ink); }
+
+  /* 卡片 */
+  .card { position: absolute; background: var(--card); border: 1px solid var(--hair); border-radius: 10px; overflow: hidden;
+    transform-origin: 50% 0; will-change: transform, top, height; }
+  .card.bar-green { border-left: 3px solid var(--green); }
+  .card.bar-purple { border-left: 3px solid var(--purple); }
+  .card.bar-red { border-left: 3px solid var(--red); }
+  .card .shade { position: absolute; inset: 0; background: var(--ink); pointer-events: none; z-index: 2; }
+  .body { padding: 12px 16px; }
+  .title-row { display: flex; align-items: center; gap: 6px; }
+  .title { font-size: 17px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag { font-size: 11px; color: var(--soft); background: var(--wash); border-radius: 10px; padding: 2px 7px; display: flex; align-items: center; gap: 4px; }
+  .tag i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .desc { font-size: 13px; color: var(--soft); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sum { overflow: hidden; }
+  .sum div { font-size: 12px; color: var(--muted); padding-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sum div.red { color: var(--red); font-weight: 600; }
+  .sum div.amber { color: var(--amber); font-weight: 600; }
+  .det { overflow: hidden; }
+  .det-inner { padding-top: 6px; }
+  .badge { position: absolute; right: 8px; bottom: 6px; font-size: 10px; background: #1f1d1a; color: #fff; border-radius: 6px; padding: 1px 5px; z-index: 3; opacity: .8; display: none; }
+  body.show-e .badge { display: block; }
+
+  /* 信息块 */
+  .blk { display: flex; gap: 12px; padding: 9px 0; border-top: 1px dashed var(--hair); align-items: center; }
+  .metric { width: 66px; flex: none; line-height: 1; white-space: nowrap; }
+  .metric b { font-size: 26px; font-weight: 700; }
+  .metric span { font-size: 12px; margin-left: 2px; font-weight: 600; }
+  .metric i { display: block; font-style: normal; font-size: 11px; color: var(--muted); margin-top: 5px; }
+  .metric.red { color: var(--red); } .metric.amber { color: var(--amber); } .metric.green { color: var(--green); }
+  .metric.small b { font-size: 19px; }
+  .info { flex: 1; min-width: 0; }
+  .line { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 11px; color: var(--muted); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 8px; align-items: center; }
+  .sub svg { width: 11px; height: 11px; vertical-align: -1px; }
+  .bar { height: 5px; background: var(--wash); border-radius: 3px; margin-top: 6px; position: relative; overflow: visible; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--ink); }
+  .fill.amber { background: var(--amber); } .fill.red { background: var(--red); } .fill.green { background: var(--green); }
+  .bar .tick { position: absolute; top: -3px; width: 1px; height: 11px; background: var(--muted); }
+  .axis { position: relative; height: 22px; margin-top: 6px; }
+  .axis .rail { position: absolute; left: 0; right: 0; top: 4px; height: 4px; background: var(--wash); border-radius: 2px; }
+  .axis .seg { position: absolute; top: 2px; height: 8px; border-radius: 3px; }
+  .axis .now { position: absolute; top: -1px; width: 2px; height: 14px; background: var(--red); border-radius: 1px; }
+  .axis .lbl { position: absolute; top: 11px; font-size: 9px; color: var(--muted); transform: translateX(-50%); }
+  .dots { display: flex; gap: 4px; margin-top: 6px; }
+  .dots i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--green); display: block; }
+  .dots i.on { background: var(--green); }
+  .dots i.today { outline: 1.5px solid var(--ink); outline-offset: 1.5px; border-color: var(--muted); }
+  .ticks { display: flex; gap: 3px; margin-top: 6px; align-items: flex-end; height: 12px; }
+  .ticks i { flex: 1; height: 4px; background: var(--wash); border-radius: 1px; display: block; }
+  .ticks i.on { height: 12px; background: var(--blue); }
+  .bars { display: flex; gap: 5px; align-items: flex-end; height: 26px; margin-top: 4px; }
+  .bars div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .bars i { width: 100%; background: #cfc6b5; border-radius: 2px 2px 0 0; display: block; }
+  .bars i.today { background: var(--blue); }
+  .bars em { font-style: normal; font-size: 8px; color: var(--muted); line-height: 1; }
+  .segs { display: flex; gap: 3px; margin-top: 6px; }
+  .segs i { flex: 1; height: 5px; border-radius: 2px; background: var(--wash); display: block; }
+  .segs i.on { background: var(--green); }
+  .items { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+  .item { font-size: 12.5px; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .box { width: 11px; height: 11px; border: 1.5px solid var(--muted); border-radius: 2px; flex: none; }
+  .item.done { color: var(--muted); text-decoration: line-through; }
+  .item.done .box { background: var(--green); border-color: var(--green); }
+  .item .link { color: var(--blue); font-size: 11px; }
+  .more { font-size: 11px; color: var(--muted); }
+  .note { font-size: 12.5px; color: var(--soft); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .foot { font-size: 11px; color: var(--muted); padding: 7px 0 0; border-top: 1px dashed var(--hair); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 侧栏 */
+  .panel { width: 400px; background: #fffdf8; border-radius: 14px; padding: 20px 22px; font-size: 13.5px; line-height: 1.65; color: var(--soft); }
+  .panel h2 { color: var(--ink); margin: 0 0 6px; font-size: 18px; }
+  .panel h3 { color: var(--ink); margin: 16px 0 4px; font-size: 14px; }
+  .panel ul { margin: 4px 0; padding-left: 18px; }
+  .panel label { display: flex; gap: 8px; align-items: center; margin: 6px 0; color: var(--ink); cursor: pointer; }
+  .btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .btns button { border: 1px solid var(--hair); background: var(--wash); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; color: var(--ink); }
+  .pos { font-family: Consolas, monospace; color: var(--ink); }
+  .warn { color: var(--red); }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="status"><span>15:35</span><span>100</span></div>
+  <div class="head">
+    <div class="greet"><h1>下午好</h1><div style="display:flex;gap:18px;align-items:center;color:var(--soft)">💡 🔍 <div class="add">+</div></div></div>
+    <div class="month">2026年12月 ▾</div>
+    <div class="week">
+      <div>一<b>7</b></div><div>二<b>8</b></div><div>三<b>9</b></div><div>四<b class="today">10</b></div><div>五<b>11</b></div><div>六<b>12</b></div><div>日<b>13</b></div>
+    </div>
+  </div>
+  <div class="filter"><span>全部常驻 · <span id="count"></span></span><span>点日期查看当日日程</span></div>
+  <div class="deck" id="deck"><div class="layer" id="layer"></div></div>
+  <div class="dock"><span class="on">▣</span><span>◷</span><span>▥</span><span>⚙</span></div>
+</div>
+
+<div class="panel">
+  <h2>首页卡堆 · 居中展开方案</h2>
+  <div>在手机里<b>上下拖动</b>、滚轮或按 ↑ ↓ 翻卡，松手吸附到整张。</div>
+  <h3>看点</h3>
+  <ul>
+    <li>居中两张固定展开；离开中央时边移动边收起，新进入中央的边移动边展开，展开量跟手连续变化。</li>
+    <li>上方：收起后进入顶部卡沿（最多两条），后卡盖前卡。</li>
+    <li>下方：中下区保持正常尺寸；底部堆叠<b>下一张压在最上</b>，越靠后的越窄、越被压在下面。</li>
+    <li>展开区按模块分块：<b>时间</b>（剩余数字 + 消耗条 / 24 时轴 / 里程碑）、<b>计数</b>（14 天打卡点 / 7 天柱 / 发生刻度）、<b>列表</b>（分段进度 + 未完成项）。最多 2 块，其余折成一行小字。</li>
+    <li>颜色只表达状态：琥珀=临近，朱红=当天/逾期，标签色=时间段。</li>
+  </ul>
+  <h3>开关</h3>
+  <label><input type="checkbox" id="bug"> 底部层级用<span class="warn">修正前</span>的逻辑（最后一张压在最上）</label>
+  <label><input type="checkbox" id="showE"> 显示每张卡的展开系数 e</label>
+  <label><input type="checkbox" id="noExpand"> 关闭展开（对照现状的统一尺寸）</label>
+  <div class="btns">
+    <button id="prev">↑ 上一张</button><button id="next">↓ 下一张</button><button id="home">回到开头</button><button id="end">到末尾</button>
+  </div>
+  <h3>状态</h3>
+  <div class="pos" id="pos"></div>
+  <h3>说明</h3>
+  <div>示例数据为假数据，今天按 2026-12-10 周四 15:35 计。布局算法是方案的简化版，用于看效果；实际实现会改写 <code>CardStackLayout</code>。</div>
+</div>
+
+<script>
+const ICON_BELL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3z"/><path d="M6.5 14h3"/></svg>';
+const ICON_PIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 15s5-4.6 5-8.5A5 5 0 0 0 3 6.5C3 10.4 8 15 8 15z"/><circle cx="8" cy="6.5" r="1.8"/></svg>';
+const ICON_REPEAT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a4 4 0 0 1 7-2.6L12 6M13 9a4 4 0 0 1-7 2.6L4 10"/><path d="M12 3v3H9M4 13v-3h3"/></svg>';
+const ICON_CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10.5 4.5 5.8 9.2a1.5 1.5 0 0 0 2.1 2.1l5-5a3 3 0 0 0-4.2-4.2l-5 5a4.5 4.5 0 0 0 6.4 6.4l3.4-3.4"/></svg>';
+
+const dots = (arr) => '<div class="dots">' + arr.map((v, i) => `<i class="${v ? 'on' : ''} ${i === arr.length - 1 ? 'today' : ''}"></i>`).join('') + '</div>';
+const ticks = (arr) => '<div class="ticks">' + arr.map(v => `<i class="${v ? 'on' : ''}"></i>`).join('') + '</div>';
+const bars = (vals, labels) => {
+  const max = Math.max(...vals);
+  return '<div class="bars">' + vals.map((v, i) => `<div><i class="${i === vals.length - 1 ? 'today' : ''}" style="height:${Math.max(2, v / max * 18)}px"></i><em>${labels[i]}</em></div>`).join('') + '</div>';
+};
+const segs = (done, total) => '<div class="segs">' + Array.from({ length: total }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('') + '</div>';
+
+const CARDS = [
+  { title: '健身', desc: '记录运动次数和关键时刻', sum: '今日未打卡 · 连续 5 天（共 23 天）',
+    blocks: [
+      `<div class="blk"><div class="metric green"><b class="num">5</b><span>天</span><i>连续打卡</i></div>
+        <div class="info"><div class="line">今日<b style="color:var(--amber)">未打卡</b> · 共 23 天</div>
+        ${dots([1,1,0,1,1,1,0,0,1,1,1,1,1,0])}<div class="sub num">最近 14 天完成 10 天 · 最长连续 9 天</div></div></div>`
+    ] },
+  { title: '六级考试', desc: '考试信息和准备事项', bar: 'green', sum: '2026-12-12 截止 · 剩余 2 天 · 准备 1/3', sumCls: 'amber',
+    blocks: [
+      `<div class="blk"><div class="metric amber"><b class="num">2</b><span>天</span><i>剩余</i></div>
+        <div class="info"><div class="line num">12月12日 周六 · 09:00 截止</div>
+        <div class="bar"><div class="fill amber" style="width:88%"></div></div>
+        <div class="sub num"><span>${ICON_BELL} 前 1 天</span><span>${ICON_PIN} 3 号教学楼</span></div></div></div>`,
+      `<div class="blk"><div class="metric"><b class="num">1</b><span>/3</span><i>准备事项</i></div>
+        <div class="info">${segs(1, 3)}<div class="items">
+        <div class="item"><span class="box"></span>听力真题 2 套 <span class="more">· 另有 1 项</span></div></div></div></div>`
+    ], foot: '备注：带身份证、2B 铅笔和耳机' },
+  { title: '书单', desc: '想读和已读的书', sum: '1 / 3',
+    blocks: [
+      `<div class="blk"><div class="metric"><b class="num">1</b><span>/3</span><i>已读</i></div>
+        <div class="info">${segs(1, 3)}<div class="items">
+        <div class="item"><span class="box"></span>《百年孤独》</div>
+        <div class="item"><span class="box"></span>《活着》 <span class="link">↗ 关联：读书笔记</span></div>
+        <div class="item done"><span class="box"></span>《三体》</div></div></div></div>`
+    ] },
+  { title: '喝水', desc: '', sum: '今日 3 杯 · 累计 81 杯',
+    blocks: [
+      `<div class="blk"><div class="metric"><b class="num">3</b><span>杯</span><i>今日</i></div>
+        <div class="info">${bars([6, 7, 5, 8, 6, 7, 3], ['五','六','日','一','二','三','四'])}
+        <div class="sub num">累计 81 杯 · 日均 6.2 · 上次 1 小时前</div></div></div>`
+    ] },
+  { title: 'test', desc: '', tag: ['学习', 'var(--purple)'], bar: 'purple', sum: '今天 16:01–17:01 · 累计 5', sumCls: 'red',
+    blocks: [
+      `<div class="blk"><div class="metric small"><b class="num" style="color:var(--purple)">16:01</b><i>25 分后开始</i></div>
+        <div class="info"><div class="line num">16:01–17:01 · 1 小时</div>
+        <div class="axis"><div class="rail"></div><div class="seg" style="left:${16.02/24*100}%;width:${1/24*100}%;background:var(--purple)"></div>
+          <div class="now" style="left:${15.58/24*100}%"></div>
+          <span class="lbl" style="left:0%;transform:none">0</span><span class="lbl" style="left:25%">6</span><span class="lbl" style="left:50%">12</span><span class="lbl" style="left:75%">18</span><span class="lbl" style="left:100%;transform:translateX(-100%)">24</span></div>
+        <div class="sub num"><span>${ICON_REPEAT} 每周四</span><span>下次 12/17 周四</span></div></div></div>`,
+      `<div class="blk"><div class="metric"><b class="num">5</b><span>次</span><i>累计</i></div>
+        <div class="info">${ticks([0,0,0,1,0,0,0,1,0,0,1,0,1,1])}<div class="sub">最近 14 天 5 次 · 本周 2 次</div></div></div>`
+    ] },
+  { title: '在一起', desc: '', sum: '第 81 天',
+    blocks: [
+      `<div class="blk"><div class="metric"><b class="num">81</b><span>天</span><i>第</i></div>
+        <div class="info"><div class="line num">2026年9月21日 周一 起</div>
+        <div class="bar"><div class="fill" style="width:81%;background:#c9897a"></div><div class="tick" style="left:50%"></div></div>
+        <div class="sub num">距 100 天还有 19 天（12月30日）</div></div></div>`
+    ] },
+  { title: '跑步', desc: '每次跑完记一笔', sum: '累计 32 次',
+    blocks: [
+      `<div class="blk"><div class="metric small"><b>昨天</b><i class="num">21:30 记录</i></div>
+        <div class="info"><div class="line">“5 km，配速 6'10”</div>
+        ${ticks([1,0,0,1,0,1,0,0,1,0,1,0,1,0])}<div class="sub num">最近 14 天 6 次 · 累计 32 次</div></div></div>`
+    ] },
+  { title: '交房租', desc: '', bar: 'red', sum: '今天 18:00 截止 · 剩 2 小时', sumCls: 'red',
+    blocks: [
+      `<div class="blk"><div class="metric red"><b class="num">2</b><span>小时</span><i>今天截止</i></div>
+        <div class="info"><div class="line num">12月10日 周四 18:00</div>
+        <div class="bar"><div class="fill red" style="width:97%"></div></div>
+        <div class="sub num"><span>${ICON_REPEAT} 每月 10 日</span><span>${ICON_BELL} 前 1 小时</span></div></div></div>`,
+      `<div class="blk"><div class="info"><div class="note">转账给房东，备注 “3 月房租 + 水电”。上月水电 126.4 元。</div>
+        <div class="sub"><span>${ICON_CLIP} 2 个附件</span></div></div></div>`
+    ] },
+  { title: '读书笔记', desc: '', sum: '摘抄与想法',
+    blocks: [
+      `<div class="blk"><div class="info"><div class="note">“人是为活着本身而活着，而不是为了活着之外的任何事物所活着。” 第二章的叙事节奏可以再看一遍。</div>
+        <div class="sub"><span>${ICON_CLIP} 1 个附件</span><span>被「书单」关联</span></div></div></div>`
+    ] },
+  { title: '测试2', desc: '', sum: '2026-12-31 截止 · 剩余 21 天',
+    blocks: [
+      `<div class="blk"><div class="metric"><b class="num">21</b><span>天</span><i>剩余</i></div>
+        <div class="info"><div class="line num">12月31日 周四 · 全天</div>
+        <div class="bar"><div class="fill" style="width:30%"></div></div>
+        <div class="sub">已过 30%</div></div></div>`
+    ] },
+];
+
+// ---- 布局常量（vp） ----
+const PHONE_W = 390, CARD_W = PHONE_W * 0.92;
+const DOCK_CLEARANCE = 70, INSET = 8, STRIP = 26, GAP = 8, PILE_STEP = 9, PILE_LAYERS = 3;
+const PX_PER_CARD = 170;
+
+const deck = document.getElementById('deck');
+const layer = document.getElementById('layer');
+document.getElementById('count').textContent = CARDS.length;
+const n = CARDS.length, maxK = n - 2;
+let USABLE, BOTTOM, MAX_EXP;
+let C = [], X = [], parts = [];
+let p = 0, anim = null;
+
+function cardHtml(c) {
+  const tag = c.tag ? `<span class="tag"><i style="background:${c.tag[1]}"></i>${c.tag[0]}</span>` : '';
+  const desc = c.desc ? `<div class="desc">${c.desc}</div>` : '';
+  const foot = c.foot ? `<div class="foot">${c.foot}</div>` : '';
+  return `<div class="shade"></div><div class="badge num"></div><div class="body"><div class="hd"><div class="title-row"><span class="title">${c.title}</span>${tag}</div>${desc}</div>
+    <div class="sum"><div class="num ${c.sumCls || ''}">${c.sum}</div></div>
+    <div class="det"><div class="det-inner">${c.blocks.join('')}${foot}</div></div></div>`;
+}
+
+function build() {
+  layer.innerHTML = '';
+  CARDS.forEach((c, i) => {
+    const el = document.createElement('div');
+    el.className = 'card' + (c.bar ? ' bar-' + c.bar : '');
+    el.style.width = CARD_W + 'px';
+    el.innerHTML = cardHtml(c);
+    el.addEventListener('click', () => { if (!dragMoved) snapTo(Math.min(maxK, i)); });
+    layer.appendChild(el);
+  });
+}
+
+function measure() {
+  USABLE = deck.clientHeight - DOCK_CLEARANCE;
+  BOTTOM = USABLE - 4;
+  MAX_EXP = Math.floor((USABLE - INSET - 2 * STRIP - 2 * GAP - 70) / 2);
+  [...layer.children].forEach((el, i) => {
+    const hd = el.querySelector('.hd'), sum = el.querySelector('.sum'), det = el.querySelector('.det');
+    sum.style.height = 'auto'; det.style.height = 'auto';
+    const pad = 24 + 2;
+    const h = hd.offsetHeight, s = sum.offsetHeight, d = det.offsetHeight;
+    const dEff = Math.min(d, MAX_EXP - pad - h);
+    parts[i] = { pad, h, s, d: dEff };
+    C[i] = pad + h + s;
+    X[i] = pad + h + dEff;
+  });
+}
+
+const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+function expansion(d) {
+  if (document.getElementById('noExpand').checked) return 0;
+  if (d >= 0 && d <= 1) return 1;
+  if (d < 0 && d > -1) return smooth(1 + d);
+  if (d > 1 && d < 2) return smooth(2 - d);
+  return 0;
+}
+const ex = (i, k) => document.getElementById('noExpand').checked ? C[i] : (i === k || i === k + 1 ? X[i] : C[i]);
+
+// 静止落点 k：返回每张卡的 y / 宽度比例 / 透明度 / 压暗 / 是否在底部堆叠层
+function rest(k) {
+  const out = [];
+  const top0 = INSET + Math.min(2, k) * STRIP;
+  for (let i = 0; i < k; i++) {
+    const d = k - i;
+    out[i] = { y: top0 - Math.min(d, 2) * STRIP, s: 1 - Math.min(d, 2) * 0.04, o: d > 3 ? 0 : 1, dark: Math.min(d, 2) * 0.05, pile: 0 };
+  }
+  out[k] = { y: top0, s: 1, o: 1, dark: 0, pile: 0 };
+  let cur = top0 + ex(k, k) + GAP;
+  if (k + 1 < n) { out[k + 1] = { y: cur, s: 1, o: 1, dark: 0, pile: 0 }; cur += ex(k + 1, k) + GAP; }
+  const pileLine = BOTTOM - 40;
+  let lastTop = out[k + 1] ? out[k + 1].y : top0, lastH = out[k + 1] ? ex(k + 1, k) : ex(k, k), layerN = 0;
+  for (let i = k + 2; i < n; i++) {
+    if (cur <= pileLine) {
+      out[i] = { y: cur, s: 1, o: 1, dark: 0, pile: 0 };
+      lastTop = cur; lastH = C[i]; cur += C[i] + GAP;
+    } else {
+      layerN++;
+      // 底边比上一层多露 PILE_STEP，越深越窄
+      out[i] = { y: lastTop + lastH - C[i] + layerN * PILE_STEP, s: 1 - layerN * 0.035, o: layerN <= PILE_LAYERS ? 1 : 0, dark: 0, pile: layerN };
+    }
+  }
+  return out;
+}
+
+function render() {
+  const vis = Math.max(0, Math.min(maxK, p));
+  const k = Math.min(maxK, Math.floor(vis));
+  const t = vis - k;
+  const A = rest(k), B = k + 1 <= maxK ? rest(k + 1) : A;
+  const lift = p > maxK ? (p - maxK) * PX_PER_CARD * 0.25 : 0;
+  const drop = p < 0 ? -p * PX_PER_CARD * 0.25 : 0;
+  const bug = document.getElementById('bug').checked;
+  [...layer.children].forEach((el, i) => {
+    const a = A[i], b = B[i];
+    const lerp = (x, y) => x + (y - x) * t;
+    const d = i - vis;
+    const e = expansion(d);
+    const pt = parts[i];
+    const y = lerp(a.y, b.y) - lift + drop;
+    const s = lerp(a.s, b.s);
+    const pileDepth = lerp(a.pile, b.pile);
+    el.style.top = y + 'px';
+    el.style.left = (PHONE_W - CARD_W) / 2 + 'px';
+    el.style.transform = `perspective(900px) scaleX(${s}) rotateX(${Math.min(18, pileDepth * 6)}deg)`;
+    el.style.opacity = lerp(a.o, b.o);
+    el.querySelector('.shade').style.opacity = lerp(a.dark, b.dark);
+    const sum = el.querySelector('.sum'), det = el.querySelector('.det');
+    sum.style.height = pt.s * (1 - e) + 'px'; sum.style.opacity = 1 - e;
+    det.style.height = pt.d * e + 'px'; det.style.opacity = e * e;
+    el.style.height = (pt.pad + pt.h + pt.s * (1 - e) + pt.d * e) + 'px';
+    // 层级：上方与中央后卡盖前卡；下方（d > 1.5）近卡压远卡
+    el.style.zIndex = bug ? i : (d <= 1.5 ? 100 + i : 1000 - i);
+    el.querySelector('.badge').textContent = 'e=' + e.toFixed(2);
+  });
+  document.getElementById('pos').textContent =
+    `位置 ${vis.toFixed(2)} / ${maxK}　居中：${CARDS[k].title}${t < 0.01 && k + 1 < n ? ' + ' + CARDS[k + 1].title : ''}`;
+}
+
+// ---- 交互 ----
+function stop() { if (anim) cancelAnimationFrame(anim); anim = null; }
+function snapTo(target, dur) {
+  stop();
+  target = Math.max(0, Math.min(maxK, target));
+  const from = p, dist = Math.abs(target - from);
+  if (dist < 0.001) { p = target; render(); return; }
+  const duration = dur || 180 + Math.min(220, dist * 160);
+  const t0 = performance.now();
+  const step = (now) => {
+    const x = Math.min(1, (now - t0) / duration);
+    const k = 1 - Math.pow(1 - x, 3);
+    p = from + (target - from) * k;
+    render();
+    if (x < 1) anim = requestAnimationFrame(step); else anim = null;
+  };
+  anim = requestAnimationFrame(step);
+}
+
+let dragging = false, dragMoved = false, startY = 0, startP = 0, lastY = 0, lastT = 0, vel = 0;
+function rubber(v) {
+  if (v < 0) return -0.4 * (1 - Math.exp(v / 0.4));
+  if (v > maxK) return maxK + 0.4 * (1 - Math.exp(-(v - maxK) / 0.4));
+  return v;
+}
+deck.addEventListener('pointerdown', (ev) => {
+  stop(); dragging = true; dragMoved = false; startY = lastY = ev.clientY; startP = p; lastT = performance.now(); vel = 0;
+  deck.setPointerCapture(ev.pointerId);
+});
+deck.addEventListener('pointermove', (ev) => {
+  if (!dragging) return;
+  const dy = ev.clientY - startY;
+  if (Math.abs(dy) > 6) dragMoved = true;
+  const now = performance.now();
+  vel = (ev.clientY - lastY) / Math.max(1, now - lastT);
+  lastY = ev.clientY; lastT = now;
+  p = rubber(startP - dy / PX_PER_CARD);
+  render();
+});
+const endDrag = () => {
+  if (!dragging) return;
+  dragging = false;
+  const projected = p - vel * 120 / PX_PER_CARD;
+  const base = Math.floor(Math.max(0, Math.min(maxK, startP)) + 1e-6);
+  let target = Math.round(Math.max(base - 1, Math.min(base + 1, projected)));
+  snapTo(target);
+};
+deck.addEventListener('pointerup', endDrag);
+deck.addEventListener('pointercancel', endDrag);
+let wheelTimer = 0;
+deck.addEventListener('wheel', (ev) => {
+  ev.preventDefault(); stop();
+  p = rubber(p + ev.deltaY / PX_PER_CARD / 1.6);
+  render();
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => snapTo(Math.round(p)), 140);
+}, { passive: false });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'ArrowDown') snapTo(Math.round(p) + 1);
+  if (ev.key === 'ArrowUp') snapTo(Math.round(p) - 1);
+});
+document.getElementById('prev').onclick = () => snapTo(Math.round(p) - 1);
+document.getElementById('next').onclick = () => snapTo(Math.round(p) + 1);
+document.getElementById('home').onclick = () => snapTo(0, 400);
+document.getElementById('end').onclick = () => snapTo(maxK, 400);
+document.getElementById('bug').onchange = render;
+document.getElementById('showE').onchange = (e) => { document.body.classList.toggle('show-e', e.target.checked); };
+document.getElementById('noExpand').onchange = render;
+
+build();
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+  measure();
+  const q = new URLSearchParams(location.search);
+  if (q.has('p')) p = Number(q.get('p'));
+  if (q.has('bug')) document.getElementById('bug').checked = true;
+  render();
+});
+</script>
+</body>
+</html>

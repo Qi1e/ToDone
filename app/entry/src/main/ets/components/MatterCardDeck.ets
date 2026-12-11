@@ -1,6 +1,7 @@
 import { AnimatorResult, LengthMetrics, router } from '@kit.ArkUI';
 import { MatterServices } from '../application/MatterServices';
 import { MatterService } from '../contracts/MatterService';
+import { CardInsight, estimateCardInsightHeights } from '../domain/CardInsight';
 import { dayOccurrenceStartForMatter } from '../domain/MatterSchedule';
 import { matterErrorMessage } from '../domain/MatterSnapshot';
 import { MatterOrganizationSnapshot } from '../domain/MatterState';
@@ -17,7 +18,8 @@ import {
 } from '../common/Theme';
 import { Matter } from '../model/Types';
 import { MatterStore } from '../store/MatterStore';
-import { CardStackLayout, DeckLocation, DECK_PAN_SLOP, deckDragDistance } from './CardStackLayout';
+import { CardInsightPanel } from './CardInsightView';
+import { CardExpandProfile, CardStackLayout, DeckLocation, DECK_PAN_SLOP, deckDragDistance } from './CardStackLayout';
 import {
   DeckOrganizerController,
   ORGANIZER_CARD_HEIGHT,
@@ -31,11 +33,23 @@ import { DOCK_CLEARANCE } from './HomeNavigation';
 
 type DeckGestureMode = 'idle' | 'pending' | 'panY' | 'swipeX' | 'organize';
 
+interface CardMeasure {
+  header: number;
+  summary: number;
+  block1: number;
+  block2: number;
+  footnote: number;
+}
+
 const SWIPE_WIDTH_PLAIN: number = 84;
 const SWIPE_WIDTH_CLUSTER: number = 160;
 const NOTICE_DURATION_MS: number = 3200;
 const SETTLED_HIGHLIGHT_MS: number = 950;
 const ORGANIZER_TICK_MS: number = 16;
+const CARD_VERTICAL_PAD: number = Space.md * 2 + 2;
+const DEFAULT_SUMMARY_HEIGHT: number = 22;
+const PANEL_TOP_PAD: number = 4;
+const EMPTY_INSIGHT: CardInsight = { blocks: [], footnote: '', blockFootnotes: [] };
 
 @Component
 export struct MatterCardDeck {
@@ -77,7 +91,8 @@ export struct MatterCardDeck {
   @State private orgFrame?: OrganizerSnapshotFrame = undefined;
   @State private orgCardIds: string[] = [];
 
-  private heights: Map<string, number> = new Map<string, number>();
+  private measures: Map<string, CardMeasure> = new Map<string, CardMeasure>();
+  private insights: Map<string, CardInsight> = new Map<string, CardInsight>();
   private deckWidth: number = 390;
   private deckHeight: number = 0;
   private deckOffset: number = 0;
@@ -168,8 +183,11 @@ export struct MatterCardDeck {
   private refresh(preserveIndex: boolean = false): void {
     this.matters = this.loadDeckMatters();
     this.matterById = new Map<string, Matter>();
+    this.insights = new Map<string, CardInsight>();
+    const now = Date.now();
     this.matters.forEach((matter: Matter) => {
       this.matterById.set(matter.id, matter);
+      this.insights.set(matter.id, this.store.cardInsight(matter, now));
     });
     if (this.swipedMatterId.length > 0 && !this.matterById.has(this.swipedMatterId)) {
       this.swipedMatterId = '';
@@ -179,10 +197,61 @@ export struct MatterCardDeck {
   }
 
   private searchChanged(): void {
-    if (this.searchOpen) return;
+    if (this.searchOpen) {
+      this.resizeDeck();
+      return;
+    }
     this.searchText = '';
     this.pendingReset = false;
     this.refresh();
+  }
+
+  private isExpandActive(): boolean {
+    return !this.filterActive && !this.searchOpen && this.searchText.trim().length === 0;
+  }
+
+  private insightFor(id: string): CardInsight {
+    return this.insights.get(id) ?? EMPTY_INSIGHT;
+  }
+
+  private measureFor(id: string): CardMeasure {
+    let m = this.measures.get(id);
+    if (!m) {
+      m = { header: 0, summary: 0, block1: 0, block2: 0, footnote: 0 };
+      this.measures.set(id, m);
+    }
+    return m;
+  }
+
+  private estimatedHeaderHeight(matter: Matter): number {
+    return (matter.description ?? '').trim().length > 0 ? 44 : 24;
+  }
+
+  private compactHeightFor(matter: Matter): number {
+    const m = this.measures.get(matter.id);
+    if (m && m.header > 0) {
+      const sumH = m.summary > 0 ? m.summary : DEFAULT_SUMMARY_HEIGHT;
+      return CARD_VERTICAL_PAD + m.header + sumH;
+    }
+    return CARD_VERTICAL_PAD + this.estimatedHeaderHeight(matter) + DEFAULT_SUMMARY_HEIGHT;
+  }
+
+  private expandProfileFor(matter: Matter, compactH: number): CardExpandProfile {
+    const insight = this.insightFor(matter.id);
+    if (insight.blocks.length === 0) {
+      return { full: compactH, noFootnote: compactH, singleBlock: compactH };
+    }
+    const m = this.measures.get(matter.id);
+    const est = estimateCardInsightHeights(insight);
+    const headH = m && m.header > 0 ? m.header : this.estimatedHeaderHeight(matter);
+    const b1 = m && m.block1 > 0 ? m.block1 : est.block1;
+    const b2 = insight.blocks.length > 1 ? (m && m.block2 > 0 ? m.block2 : est.block2) : 0;
+    const footH = insight.footnote.length > 0 ? (m && m.footnote > 0 ? m.footnote : est.footnote) : 0;
+    const full = Math.max(compactH, CARD_VERTICAL_PAD + headH + PANEL_TOP_PAD + b1 + b2 + footH);
+    const noFootnote = Math.max(compactH, CARD_VERTICAL_PAD + headH + PANEL_TOP_PAD + b1 + b2);
+    const singleFoot = insight.blocks.length > 1 ? (footH > 0 ? footH : 24) : footH;
+    const singleBlock = Math.max(compactH, CARD_VERTICAL_PAD + headH + PANEL_TOP_PAD + b1 + singleFoot);
+    return { full, noFootnote, singleBlock };
   }
 
   private filterMatters(preserveIndex: boolean = false): void {
@@ -208,9 +277,24 @@ export struct MatterCardDeck {
   }
 
   private rebuildLayout(): void {
-    const heights: number[] = this.cards.map((matter: Matter) => this.heights.get(matter.id) ?? 0);
+    const compactHeights: number[] = this.cards.map((matter: Matter) => this.compactHeightFor(matter));
     const clusters: string[] = this.cards.map((matter: Matter) => matter.clusterId ?? '');
-    this.layout = new CardStackLayout(this.deckHeight, DOCK_CLEARANCE, heights, this.pageHeight, clusters);
+    if (this.isExpandActive()) {
+      const profiles: CardExpandProfile[] = this.cards.map((matter: Matter, idx: number) =>
+        this.expandProfileFor(matter, compactHeights[idx]));
+      const expandedHeights: number[] = profiles.map((p: CardExpandProfile) => p.full);
+      this.layout = new CardStackLayout(
+        this.deckHeight,
+        DOCK_CLEARANCE,
+        compactHeights,
+        this.pageHeight,
+        clusters,
+        expandedHeights,
+        profiles
+      );
+    } else {
+      this.layout = new CardStackLayout(this.deckHeight, DOCK_CLEARANCE, compactHeights, this.pageHeight, clusters);
+    }
   }
 
   private resizeDeck(): void {
@@ -231,10 +315,32 @@ export struct MatterCardDeck {
     }
   }
 
-  private measureCard(id: string, height: number): void {
-    const measured = Math.ceil(height) + 2;
-    if (height <= 0 || this.heights.get(id) === measured) return;
-    this.heights.set(id, measured);
+  private updateMeasurePart(id: string, part: string, height: number): void {
+    const measured = Math.ceil(height);
+    if (measured <= 0) return;
+    const m = this.measureFor(id);
+    let prev = 0;
+    if (part === 'header') {
+      prev = m.header;
+      if (Math.abs(prev - measured) < 1) return;
+      m.header = measured;
+    } else if (part === 'summary') {
+      prev = m.summary;
+      if (Math.abs(prev - measured) < 1) return;
+      m.summary = measured;
+    } else if (part === 'block1') {
+      prev = m.block1;
+      if (Math.abs(prev - measured) < 1) return;
+      m.block1 = measured;
+    } else if (part === 'block2') {
+      prev = m.block2;
+      if (Math.abs(prev - measured) < 1) return;
+      m.block2 = measured;
+    } else if (part === 'footnote') {
+      prev = m.footnote;
+      if (Math.abs(prev - measured) < 1) return;
+      m.footnote = measured;
+    }
     this.resizeDeck();
   }
 
@@ -333,7 +439,7 @@ export struct MatterCardDeck {
   private isCardSwipeable(index: number): boolean {
     if (MatterServices.isPreview()) return false;
     if (index < this.at.index) return false;
-    return this.layout.paintHeight(index, this.at) >= Math.min(56, this.layout.faceHeight(index) * 0.75);
+    return this.layout.paintHeight(index, this.at) >= Math.min(56, this.layout.faceAt(index, this.at) * 0.75);
   }
 
   private canOrganizeCards(): boolean {
@@ -348,16 +454,22 @@ export struct MatterCardDeck {
       return -1;
     }
     const slots = this.layout.visibleSlots(this.at);
-    for (let s = slots.length - 1; s >= 0; s--) {
+    let hitIndex = -1;
+    let bestZ = -1;
+    for (let s = 0; s < slots.length; s++) {
       const index = slots[s];
       const top = this.layout.paintTop(index, this.at) - this.at.endLift;
       const height = this.layout.paintHeight(index, this.at);
       const opacity = this.layout.opacityAt(this.layout.depthAt(index, this.at));
       if (height > 0 && opacity > 0 && y >= top && y <= top + height) {
-        return index;
+        const z = this.layout.zIndexAt(index, this.at);
+        if (z > bestZ) {
+          bestZ = z;
+          hitIndex = index;
+        }
       }
     }
-    return -1;
+    return hitIndex;
   }
 
   private clearHoldTimer(): void {
@@ -978,7 +1090,7 @@ export struct MatterCardDeck {
                 .height(this.layout.paintHeight(index, this.at))
                 .clip(true)
                 .position({ x: 0, y: this.layout.paintTop(index, this.at) })
-                .zIndex(index)
+                .zIndex(this.layout.zIndexAt(index, this.at))
                 .hitTestBehavior(HitTestMode.Transparent)
                 .accessibilityLevel(this.layout.paintHeight(index, this.at) > 0 ? 'auto' : 'no-hide-descendants')
               }, (index: number) => this.cards[index].id + ':' + index + ':' + this.generation)
@@ -1072,6 +1184,35 @@ export struct MatterCardDeck {
     .border({ width: 1, color: Colors.hairline })
   }
 
+  private cardExpansionFor(matter: Matter, index: number): number {
+    if (!this.layout.isExpandEnabled()) return 0;
+    if (this.insightFor(matter.id).blocks.length === 0) return 0;
+    return this.layout.expansionAt(this.layout.depthAt(index, this.at));
+  }
+
+  private shouldMountInsight(matter: Matter, index: number): boolean {
+    if (!this.layout.isExpandEnabled()) return false;
+    if (this.insightFor(matter.id).blocks.length === 0) return false;
+    const depth = this.layout.depthAt(index, this.at);
+    return depth >= -1.5 && depth <= 3;
+  }
+
+  private summaryDisplayHeight(matter: Matter, index: number): number {
+    const e = this.cardExpansionFor(matter, index);
+    const m = this.measures.get(matter.id);
+    const sumH = m && m.summary > 0 ? m.summary : DEFAULT_SUMMARY_HEIGHT;
+    return Math.max(0, sumH * (1 - e));
+  }
+
+  private detailDisplayHeight(matter: Matter, index: number): number {
+    const e = this.cardExpansionFor(matter, index);
+    if (e <= 0.001) return 0;
+    const m = this.measures.get(matter.id);
+    const headH = m && m.header > 0 ? m.header : this.estimatedHeaderHeight(matter);
+    const target = Math.max(0, this.layout.expandedFace(index) - CARD_VERTICAL_PAD - headH);
+    return target * e;
+  }
+
   @Builder
   private BrowseCardSlot(matter: Matter, index: number) {
     Stack({ alignContent: Alignment.End }) {
@@ -1126,7 +1267,7 @@ export struct MatterCardDeck {
           .hitTestBehavior(HitTestMode.None)
           .accessibilityLevel('no')
         Scroll() {
-          this.MatterCardBody(matter)
+          this.MatterCardBody(matter, index)
         }
         .enableScrollInteraction(false)
         .scrollBar(BarState.Off)
@@ -1149,8 +1290,8 @@ export struct MatterCardDeck {
       .onClick(() => this.openMatter(matter))
     }
     .width('92%')
-    .height(this.layout.faceHeight(index))
-    .constraintSize({ minHeight: this.layout.faceHeight(index) })
+    .height(this.layout.faceAt(index, this.at))
+    .constraintSize({ minHeight: this.layout.faceAt(index, this.at) })
     .borderRadius(Radius.card)
     .clip(true)
     .opacity(this.layout.opacityAt(this.layout.depthAt(index, this.at)))
@@ -1160,64 +1301,111 @@ export struct MatterCardDeck {
   }
 
   @Builder
-  private MatterCardBody(matter: Matter) {
-    Column({ space: Space.xs }) {
-      Row({ space: Space.xs }) {
-        Text(matter.title)
-          .layoutWeight(1)
-          .fontSize(TypeSize.title)
-          .fontWeight(TypeWeight.semibold)
-          .fontColor(Colors.ink)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.store.matterTag(matter)) {
-          Row({ space: 4 }) {
-            Column()
-              .width(7)
-              .height(7)
-              .borderRadius(4)
-              .backgroundColor(this.store.matterTag(matter)?.color ?? Colors.ink)
-            Text(this.store.matterTag(matter)?.name ?? '')
-              .fontSize(TypeSize.meta)
-              .fontWeight(TypeWeight.regular)
-              .fontColor(Colors.inkSoft)
-              .maxLines(1)
+  private MatterCardBody(matter: Matter, index: number) {
+    Column() {
+      Column({ space: 2 }) {
+        Row({ space: Space.xs }) {
+          Text(matter.title)
+            .layoutWeight(1)
+            .fontSize(TypeSize.title)
+            .fontWeight(TypeWeight.semibold)
+            .fontColor(Colors.ink)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.store.matterTag(matter)) {
+            Row({ space: 4 }) {
+              Column()
+                .width(7)
+                .height(7)
+                .borderRadius(4)
+                .backgroundColor(this.store.matterTag(matter)?.color ?? Colors.ink)
+              Text(this.store.matterTag(matter)?.name ?? '')
+                .fontSize(TypeSize.meta)
+                .fontWeight(TypeWeight.regular)
+                .fontColor(Colors.inkSoft)
+                .maxLines(1)
+            }
+            .padding({ left: Space.xs, right: Space.xs, top: 2, bottom: 2 })
+            .backgroundColor(Colors.wash)
+            .borderRadius(Radius.chip)
+            .alignItems(VerticalAlign.Center)
           }
-          .padding({ left: Space.xs, right: Space.xs, top: 2, bottom: 2 })
-          .backgroundColor(Colors.wash)
-          .borderRadius(Radius.chip)
-          .alignItems(VerticalAlign.Center)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        if ((matter.description ?? '').trim().length > 0) {
+          Text((matter.description ?? '').trim())
+            .width('100%')
+            .fontSize(TypeSize.bodySmall)
+            .fontColor(Colors.inkSoft)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 2 })
         }
       }
       .width('100%')
-      .alignItems(VerticalAlign.Center)
+      .alignItems(HorizontalAlign.Start)
+      .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+        this.updateMeasurePart(matter.id, 'header', Number(size.height));
+      })
 
-      if ((matter.description ?? '').trim().length > 0) {
-        Text((matter.description ?? '').trim())
+      Scroll() {
+        Text(this.store.cardCompactSummary(matter))
           .width('100%')
-          .fontSize(TypeSize.bodySmall)
-          .fontColor(Colors.inkSoft)
-          .maxLines(2)
+          .fontSize(TypeSize.meta)
+          .fontWeight(this.store.isCardDeadlineUrgent(matter) ? TypeWeight.semibold : TypeWeight.regular)
+          .fontColor(this.store.isCardDeadlineUrgent(matter) ? Colors.red : Colors.inkMuted)
+          .fontFeature(TABULAR_NUMS)
+          .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ top: 2 })
+          .padding({ top: Space.xs })
+          .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+            this.updateMeasurePart(matter.id, 'summary', Number(size.height));
+          })
       }
+      .enableScrollInteraction(false)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.None)
+      .width('100%')
+      .height(this.summaryDisplayHeight(matter, index))
+      .opacity(Math.max(0, 1 - this.cardExpansionFor(matter, index)))
+      .clip(true)
 
-      Text(this.store.cardCompactSummary(matter))
+      if (this.shouldMountInsight(matter, index)) {
+        Scroll() {
+          CardInsightPanel({
+            insight: this.insightFor(matter.id),
+            tier: this.layout.resolvedTier(index),
+            onMeasureBlock1: (h: number) => {
+              this.updateMeasurePart(matter.id, 'block1', h);
+            },
+            onMeasureBlock2: (h: number) => {
+              if (this.layout.resolvedTier(index) < 2) {
+                this.updateMeasurePart(matter.id, 'block2', h);
+              }
+            },
+            onMeasureFootnote: (h: number) => {
+              if (this.layout.resolvedTier(index) === 0) {
+                this.updateMeasurePart(matter.id, 'footnote', h);
+              }
+            }
+          })
+        }
+        .enableScrollInteraction(false)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.None)
         .width('100%')
-        .fontSize(TypeSize.meta)
-        .fontWeight(this.store.isCardDeadlineUrgent(matter) ? TypeWeight.semibold : TypeWeight.regular)
-        .fontColor(this.store.isCardDeadlineUrgent(matter) ? Colors.red : Colors.inkMuted)
-        .fontFeature(TABULAR_NUMS)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .margin({ top: Space.xs })
+        .height(this.detailDisplayHeight(matter, index))
+        .opacity(this.cardExpansionFor(matter, index) * this.cardExpansionFor(matter, index))
+        .clip(true)
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ left: Space.lg, right: Space.lg, top: Space.md, bottom: Space.md })
     .accessibilityGroup(true)
     .accessibilityText('打开' + matter.title)
-    .onSizeChange((_old: SizeOptions, size: SizeOptions) => this.measureCard(matter.id, Number(size.height)))
   }
 
   @Builder

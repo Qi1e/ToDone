@@ -438,3 +438,211 @@ test('书单、健身和六级考试同向叠放，前卡的圆角有后卡垫�
     }
   }
 });
+
+test('顶部历史区正序递增、下方堆叠区倒序递减，末尾卡不再压在最上面', () => {
+  const faces = [110, 125, 100, 140, 115, 130, 105, 120, 110, 130];
+  const clusters = ['c1', 'c1', '', 'c2', 'c2', 'c2', '', '', '', ''];
+  const sized = new CardStackLayout(720, dock, faces, 720 + chrome, clusters);
+
+  // 中段静止：顶部 0<1<2<3，下方 3>4>5>...>9
+  const mid = sized.locate(sized.start(3));
+  assert.ok(sized.zIndexAt(0, mid) < sized.zIndexAt(1, mid));
+  assert.ok(sized.zIndexAt(1, mid) < sized.zIndexAt(2, mid));
+  assert.ok(sized.zIndexAt(2, mid) < sized.zIndexAt(3, mid));
+  for (let i = 3; i < faces.length - 1; i++) {
+    assert.ok(sized.zIndexAt(i, mid) > sized.zIndexAt(i + 1, mid));
+  }
+
+  // 翻页进行中：顶部含翻入卡 0<1<2<3<4，下方 4>5>...>9
+  const turning = sized.locate(sized.offsetAt(3, 0, 0.5));
+  assert.ok(sized.zIndexAt(3, turning) < sized.zIndexAt(4, turning));
+  for (let i = 4; i < faces.length - 1; i++) {
+    assert.ok(sized.zIndexAt(i, turning) > sized.zIndexAt(i + 1, turning));
+  }
+
+  // 所有可见卡层级唯一且为正数
+  for (const frame of [sized.locate(0), mid, turning, sized.locate(sized.limit)]) {
+    const slots = sized.visibleSlots(frame);
+    const zs = slots.map(i => sized.zIndexAt(i, frame));
+    assert.equal(new Set(zs).size, zs.length);
+    for (const z of zs) assert.ok(z > 0);
+  }
+});
+
+test('下方堆叠区前卡不被后卡裁切，被前卡遮住的后卡按底边裁顶并留圆角垫底', () => {
+  const faces = Array(10).fill(110);
+  const sized = new CardStackLayout(720, dock, faces, 720 + chrome);
+  const at = sized.locate(0);
+  // card 5 在 [593..703] 完整显示，card 6 在 [637..747] 垫在 card 5 底部圆角后并露出 [703..720]
+  const card5Bottom = sized.sheetTop(5, at) + faces[5];
+  assert.ok(card5Bottom < 720);
+  assert.ok(sized.paintTop(5, at) + sized.paintHeight(5, at) >= card5Bottom);
+  assert.ok(sized.zIndexAt(5, at) > sized.zIndexAt(6, at));
+  assert.ok(sized.paintTop(6, at) < card5Bottom);
+  assert.ok(sized.paintTop(6, at) >= card5Bottom - 24 - 1e-6);
+  assert.equal(sized.paintTop(6, at) + sized.paintHeight(6, at), 720);
+  // card 7..9 被 card 6 完全挡在视口底边之外，不绘制也不占位
+  for (const hidden of [7, 8, 9]) {
+    assert.equal(sized.paintHeight(hidden, at), 0);
+  }
+
+  // 下方较长前卡不应被较短后卡裁掉底边，且完全被前卡盖住的短后卡不绘制
+  const longOverShort = new CardStackLayout(700, dock, [120, 120, 420, 50, 90], 700 + chrome);
+  const head = longOverShort.locate(0);
+  const card2Bottom = longOverShort.sheetTop(2, head) + 420;
+  assert.ok(card2Bottom > longOverShort.sheetTop(3, head) + 50);
+  assert.ok(card2Bottom < 700);
+  assert.ok(longOverShort.paintTop(2, head) + longOverShort.paintHeight(2, head) >= card2Bottom);
+  assert.equal(longOverShort.paintHeight(3, head), 0);
+});
+
+test('翻页交接跨过起翻点与吸附点时，裁切范围连续且重叠卡片层级不跳变', () => {
+  const cases = [
+    [570, [184, 196, 184, 196, 735], undefined],
+    [720, [110, 125, 100, 140, 115, 130, 105, 120, 110, 130], ['c1', 'c1', '', 'c2', 'c2', 'c2', '', '', '', '']],
+    [367, [420, 420, 185, 190, 174, 214], ['a', 'a', 'b', 'b', '', '']],
+    [570, [190, 720, 690, 180, 180], undefined],
+    [600, [90, 320, 70, 650, 80, 260, 65, 120, 95, 110], undefined],
+  ];
+  for (const [vp, faces, clusters] of cases) {
+    const sized = new CardStackLayout(vp, dock, faces, vp + chrome, clusters);
+    const checkpoints = new Set([0]);
+    for (let k = 0; k < faces.length; k++) {
+      checkpoints.add(sized.start(k));
+      checkpoints.add(sized.offsetAt(k, Number.MAX_SAFE_INTEGER, 0));
+    }
+    for (const point of checkpoints) {
+      if (point >= sized.limit) continue;
+      const before = sized.locate(Math.max(0, point - 0.0001));
+      const after = sized.locate(Math.min(sized.limit, point + 0.0001));
+      const slots = Array.from(new Set([...sized.visibleSlots(before), ...sized.visibleSlots(after)]));
+      for (const j of slots) {
+        assert.ok(Math.abs(sized.paintTop(j, before) - sized.paintTop(j, after)) < 0.05);
+        assert.ok(Math.abs(sized.paintHeight(j, before) - sized.paintHeight(j, after)) < 0.05);
+      }
+      for (let u = 0; u < slots.length; u++) {
+        for (let v = u + 1; v < slots.length; v++) {
+          const a = slots[u];
+          const b = slots[v];
+          const diffBefore = sized.zIndexAt(a, before) - sized.zIndexAt(b, before);
+          const diffAfter = sized.zIndexAt(a, after) - sized.zIndexAt(b, after);
+          if (diffBefore * diffAfter < 0) {
+            for (const frame of [before, after]) {
+              const ha = sized.paintHeight(a, frame);
+              const hb = sized.paintHeight(b, frame);
+              if (ha > 0 && hb > 0) {
+                const ta = Math.max(sized.paintTop(a, frame), sized.sheetTop(a, frame));
+                const ba = Math.min(sized.paintTop(a, frame) + ha, sized.sheetTop(a, frame) + sized.faceHeight(a));
+                const tb = Math.max(sized.paintTop(b, frame), sized.sheetTop(b, frame));
+                const bb = Math.min(sized.paintTop(b, frame) + hb, sized.sheetTop(b, frame) + sized.faceHeight(b));
+                assert.ok(Math.min(ba, bb) <= Math.max(ta, tb) + 0.05);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('居中展开模式：静止落点仅居中两张展开、D5 覆盖末张，不展开态保留尾部提前收口', () => {
+  const compact = [92, 92, 92];
+  const expanded = [160, 180, 170];
+  // 不展开态（如日期筛选 / 搜索）：三张短卡在一屏内放得下，不额外翻页
+  const plain = new CardStackLayout(600, dock, compact, 600 + chrome);
+  assert.equal(plain.isExpandEnabled(), false);
+  assert.equal(plain.limit, 0);
+  assert.equal(plain.expansionAt(0), 0);
+
+  // 展开态：D5 落点延续到 n-2 = 1，最后一张（index 2）可以进入居中展开
+  const exp = new CardStackLayout(600, dock, compact, 600 + chrome, undefined, expanded);
+  assert.equal(exp.isExpandEnabled(), true);
+  assert.ok(exp.limit > 0);
+  const stop0 = exp.locate(exp.start(0));
+  assert.equal(exp.expansionAt(exp.depthAt(0, stop0)), 1);
+  assert.equal(exp.expansionAt(exp.depthAt(1, stop0)), 1);
+  assert.equal(exp.expansionAt(exp.depthAt(2, stop0)), 0);
+  assert.equal(exp.faceAt(0, stop0), 160);
+  assert.equal(exp.faceAt(1, stop0), 180);
+  assert.equal(exp.faceAt(2, stop0), 92);
+
+  const stop1 = exp.locate(exp.start(1));
+  assert.equal(exp.expansionAt(exp.depthAt(0, stop1)), 0);
+  assert.equal(exp.expansionAt(exp.depthAt(1, stop1)), 1);
+  assert.equal(exp.expansionAt(exp.depthAt(2, stop1)), 1);
+  assert.equal(exp.faceAt(2, stop1), 170);
+});
+
+test('共享两卡总高度预算：一短一长时高卡可借用空间不降级，两张都很高时按档位结构降级且下一张标题可见', () => {
+  const vp = 570; // usable = 500
+  const compact = [92, 92, 92, 92];
+  const clusters = ['', '', '', ''];
+  // 0 短(130) + 1 高(220) = 350，在首屏预算内两张都保持 Tier 0 完整展示
+  const profilesMixed = [
+    { full: 130, noFootnote: 130, singleBlock: 130 },
+    { full: 220, noFootnote: 196, singleBlock: 158 },
+    { full: 135, noFootnote: 135, singleBlock: 135 },
+    { full: 140, noFootnote: 140, singleBlock: 140 }
+  ];
+  const mixed = new CardStackLayout(vp, dock, compact, vp + chrome, clusters, undefined, profilesMixed);
+  assert.equal(mixed.resolvedTier(0), 0);
+  assert.equal(mixed.resolvedTier(1), 0);
+  assert.equal(mixed.expandedFace(1), 220);
+
+  // 两张满载 2 块+脚注的高卡相邻（235 + 235 = 470 > 预算）：自动结构降级，避免像素硬切，且第三张标题可见
+  const profilesHeavy = [
+    { full: 235, noFootnote: 210, singleBlock: 162 },
+    { full: 235, noFootnote: 210, singleBlock: 162 },
+    { full: 230, noFootnote: 205, singleBlock: 160 },
+    { full: 150, noFootnote: 150, singleBlock: 150 }
+  ];
+  const heavy = new CardStackLayout(vp, dock, compact, vp + chrome, clusters, undefined, profilesHeavy);
+  assert.ok(heavy.resolvedTier(0) > 0 || heavy.resolvedTier(1) > 0);
+  const usable = vp - dock;
+  for (let k = 0; k <= 1; k++) {
+    const at = heavy.locate(heavy.start(k));
+    const b0 = heavy.sheetTop(k, at) + heavy.faceAt(k, at);
+    assert.ok(b0 <= heavy.sheetTop(k + 1, at) + 0.05);
+    assert.ok(usable - heavy.sheetTop(k + 2, at) >= 40);
+  }
+});
+
+test('双高度翻页全程连续且不挤穿卡间距，底部层级与裁切同步连续', () => {
+  const vp = 610;
+  const compact = [90, 96, 88, 94, 92, 90, 96];
+  const clusters = ['c1', 'c1', '', 'c2', 'c2', '', ''];
+  const profiles = [
+    { full: 145, noFootnote: 145, singleBlock: 145 },
+    { full: 225, noFootnote: 202, singleBlock: 156 },
+    { full: 175, noFootnote: 175, singleBlock: 175 },
+    { full: 140, noFootnote: 140, singleBlock: 140 },
+    { full: 218, noFootnote: 194, singleBlock: 152 },
+    { full: 155, noFootnote: 155, singleBlock: 155 },
+    { full: 148, noFootnote: 148, singleBlock: 148 }
+  ];
+  const sized = new CardStackLayout(vp, dock, compact, vp + chrome, clusters, undefined, profiles);
+
+  let prevAt = sized.locate(0);
+  for (let offset = 0.5; offset <= sized.limit; offset += 0.5) {
+    const at = sized.locate(offset);
+    for (let i = 0; i < compact.length; i++) {
+      assert.ok(Math.abs(sized.faceAt(i, at) - sized.faceAt(i, prevAt)) < 2.0);
+      assert.ok(Math.abs(sized.sheetTop(i, at) - sized.sheetTop(i, prevAt)) < 2.5);
+    }
+    // 翻页进行中：共用中卡 (k+1) 底边绝不挤穿下一张 (k+2) 的间距
+    if (at.turn > 0 && at.index + 2 < compact.length) {
+      const midBottom = sized.sheetTop(at.index + 1, at) + sized.faceAt(at.index + 1, at);
+      const nextTop = sized.sheetTop(at.index + 2, at);
+      const expectedGap = sized.pairGapAfter(at.index + 1);
+      assert.ok(nextTop - midBottom >= expectedGap - 0.1,
+        `offset=${offset} gap squeezed: ${nextTop - midBottom} < ${expectedGap}`);
+    }
+    prevAt = at;
+  }
+
+  // 末尾回弹与原有行为一致
+  const over = sized.dragBy(sized.limit, 120);
+  assert.ok(over > sized.limit);
+  assert.ok(over <= sized.limit + 32);
+});
+

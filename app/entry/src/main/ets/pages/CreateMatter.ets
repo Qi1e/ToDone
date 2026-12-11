@@ -1081,10 +1081,6 @@ struct CreateMatter {
         .border({ width: { top: 1 }, color: Colors.hairline });
 
         Row() {
-          Text('修改自动保留')
-            .fontSize(TypeSize.meta)
-            .fontWeight(TypeWeight.regular)
-            .fontColor(Colors.inkMuted);
           Blank();
           Button('收起 ⌃')
             .type(ButtonType.Normal)
@@ -1509,12 +1505,11 @@ struct CreateMatter {
         .borderRadius(Radius.card)
         .alignItems(HorizontalAlign.Start);
       } else {
-        TextArea({ placeholder: '补充文字说明、粘贴链接，或点右上角添加照片与文件', text: this.draft.note })
+        TextArea({ text: this.draft.note })
           .width('100%')
           .constraintSize({ minHeight: 108 })
           .fontSize(TypeSize.body)
           .fontColor(Colors.ink)
-          .placeholderColor(Colors.inkMuted)
           .caretColor(Colors.red)
           .backgroundColor(Colors.wash)
           .borderRadius(Radius.card)
