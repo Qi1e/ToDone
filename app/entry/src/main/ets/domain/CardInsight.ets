@@ -454,6 +454,10 @@ function buildDeadlineOrCountdownBlock(
   return block;
 }
 
+export function buildTimeInsight(state: MatterState, matter: Matter, now: number): InsightBlock | undefined {
+  return buildTimeCandidate(state, matter, now)?.block;
+}
+
 function buildTimeCandidate(state: MatterState, matter: Matter, now: number): CandidateEntry | undefined {
   const deadline = state.getDeadline(matter.id);
   if (!deadline) return undefined;
