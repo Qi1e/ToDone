@@ -1,6 +1,6 @@
 # 开发与验证
 
-制作或核对页面原型时，参考[界面开发手册](ui-handbook/README.md)中的效果图和交互说明。
+核对界面时，先读[设计原则](design-principles.md)中的资源和验收要求。当前原生界面示例见[项目首页](../README.md)。
 
 ## 工作空间
 - Windows + DevEco Studio 用于应用编译、签名和实机运行。DevEco 打开仓库的 `app/`；Codex / VS Code 打开仓库根目录，使其读取 [工作规则](../AGENTS.md)。新增规则后开启新会话，要求 Codex 简述已加载的项目规则以确认生效。
@@ -118,7 +118,7 @@ node scripts/check-ci.mjs
 ## 2026-11-17 至 18 原生验收
 
 - 基线 `main@84d107c`。Pura 90 模拟器，HDC `127.0.0.1:5555`，`OpenHarmony-6.1.1.125`，API 24。本机已有签名配置下执行 `node scripts/verify.mjs --build` 通过，生成签名 HAP。此轮为增量构建。
-- Node 24.19.0 的 `node scripts/check-ci.mjs` 通过 76 项测试，Demo 两个测试文件通过 10 项。布局、数据故障和桌面卡片结果见 [验收报告](product-validation.md)。
+- Node 24.19.0 的 `node scripts/check-ci.mjs` 通过 76 项测试，[旧网页原型](https://github.com/Qi1e/ToDone/tree/2aa2490e85b5cf2ea6f674524fc29916309391b0/demo/web)的两个测试文件通过 10 项，仅针对当时的浏览器模型。布局、数据故障和桌面卡片结果见 [验收报告](product-validation.md)。
 - 原仓库执行 `--mode module -p module=entry@ohosTest -p product=default assembleHap --no-daemon` 失败，错误码 `00304060`，缺少 `entry/src/ohosTest/module.json5`。聚合文件存在并不构成可运行配置。
 - 在本机临时副本保留原 `test/` 套件，补入已安装 DevEco 的 Stage 测试模板清单、TestAbility、OpenHarmonyTestRunner 与资源后，`assembleHap` 成功。安装测试 HAP 后执行 `hdc -t 127.0.0.1:5555 shell aa test -b com.example.todone -m entry_test -s unittest OpenHarmonyTestRunner -w 20`，结果为 5 tests、0 failure、0 error、5 pass。
 - 上述 Hypium 验证原有 MatterStore 逻辑，没有覆盖 ArkUI 响应式、系统 preferences 失败或 App/卡片多实例交替写入。正式测试入口仍待补齐，本轮临时文件不进入仓库。
@@ -144,7 +144,7 @@ node scripts/check-ci.mjs
 
 故障注入只模拟明确拒绝写入与损坏内容。真实磁盘耗尽、系统断电、进程恰在提交边界被结束、长期容量和物理设备仍未验收。事项和草稿备份保留在本机临时目录 `todone-consistency-20261120`，不进入仓库。结束后原 8 个事项、历史、卡片选择与 3 个绑定 ID 逐字段恢复，原 preferences 和草稿逐字节一致，故障触发器和测试表已移除。本轮没有移除或重建桌面卡片。
 
-故障界面证据：[拒绝写入](validation-assets/consistency-native-save-rejected.png)、[损坏存档](validation-assets/consistency-corrupt-error-confirmed.png)。用户随后明确以后仅在要求时做设备测试；最后的卡片待确认文案条件调整只做编译验证。
+故障界面证据：[拒绝写入](https://github.com/Qi1e/ToDone/blob/2aa2490e85b5cf2ea6f674524fc29916309391b0/docs/validation-assets/consistency-native-save-rejected.png)、[损坏存档](https://github.com/Qi1e/ToDone/blob/2aa2490e85b5cf2ea6f674524fc29916309391b0/docs/validation-assets/consistency-corrupt-error-confirmed.png)。用户随后明确以后仅在要求时做设备测试；最后的卡片待确认文案条件调整只做编译验证。
 
 ## 2026-12-05 3NF 阶段 2 验证
 
@@ -192,11 +192,3 @@ node scripts/check-ci.mjs
 - Node 24.21.0 执行 `node scripts/check-ci.mjs`：**133 项通过、0 失败**；`tests/matter-relations.test.mjs` 增加标签与导入标记的往返断言。
 - DevEco 自带 hvigor 执行 `assembleHap`：`BUILD SUCCESSFUL`，`CompileArkTS` 通过，`SignHap` 成功（调试证书已于 2026-12-09 续期）。
 - 未执行 Hypium、模拟器或真机；旧数据升级、`timeline_*` 导入、标签持久化、备份导出与桌面卡片仍需设备验收。
-
-## 本地网页交互 Demo
-
-运行 `node demo/web/server.mjs` 后访问 http://127.0.0.1:4173 。无外部依赖、仅监听本机，修改界面源码自动刷新。启动与数据边界见 [Demo 说明](../demo/web/README.md)。
-
-该原型使用独立浏览器数据模型；不修改鸿蒙业务契约。可用 `node --test demo/web/model.test.mjs` 验证日期、计数及幂等更新，不能替代 ArkTS 构建、Hypium 或实机验收。
-
-网页 Demo 的视觉值直接来自原生 `Theme.ets`，由 `theme-sync.mjs` 动态输出；运行 `node --test demo/web/model.test.mjs demo/web/theme.test.mjs` 检查业务与主题引用。页面按 1 CSS px 对应 1 vp 的布局单位展示，浏览器原生日期控件、字体与系统栏不作为鸿蒙最终视觉验收。

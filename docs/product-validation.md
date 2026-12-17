@@ -29,7 +29,7 @@ V1 的 13 项要求已有大部分实现基础。进度应按数据可信度、�
 | 构建 | `node scripts/verify.mjs --build` 增量构建通过，签名 HAP 1,646,509 字节 |
 | 包校验 | SHA-256 `1fa76930158cd8fac50ff73b1e9ffcd34b98442fa496da970fe3a7fc7281ebf9` |
 | 可移植测试 | Node 24.19.0，`node scripts/check-ci.mjs`，76/76 通过 |
-| Demo | `node --test demo/web/model.test.mjs demo/web/theme.test.mjs`，10/10 通过 |
+| [当时的网页原型](https://github.com/Qi1e/ToDone/tree/2aa2490e85b5cf2ea6f674524fc29916309391b0/demo/web) | `node --test demo/web/model.test.mjs demo/web/theme.test.mjs`，10/10 通过 |
 | Hypium | 临时副本补齐 DevEco 自带测试模块入口后，原有 5 项 MatterStore 测试在该模拟器通过 |
 | 操作证据 | HDC 点击、原生滚轮、长按拖动、系统选择器、桌面卡片、布局树、截图、真实 preferences、结束进程后重读 |
 
@@ -57,7 +57,7 @@ V1 的 13 项要求已有大部分实现基础。进度应按数据可信度、�
 | 12. 汇总卡 | 可以添加，选择数量写入存档 | 新旧卡均显示三行“未设置”。2×4 布局裁切。属性配置与副页未完成 |
 | 13. 本地持久化 | 正常事项、草稿、引用及日程冷启动保留。时间线损坏报告错误并保留原文件 | 多写入入口覆盖。事项损坏静默载入示例。旧保存入口吞错 |
 
-卡片验收状态统一见[服务卡片验证](widget-technical-validation.md)。本轮测试时首页为列表，后续 `f3a8ba6` 已通过 [HomeScreen](../app/entry/src/main/ets/components/HomeScreen.ets) 接入卡堆与底栏。当前按[首屏手册](ui-handbook/card-stack.md)继续完善，旧版结果保留作为测试记录。
+卡片验收状态统一见[服务卡片验证](widget-technical-validation.md)。本轮测试时首页为列表，后续 `f3a8ba6` 已通过 [HomeScreen](../app/entry/src/main/ets/components/HomeScreen.ets) 接入卡堆与底栏。新版界面见[项目首页](../README.md)，旧版结果保留作为测试记录。
 
 ## 实际操作覆盖与边界
 
@@ -130,23 +130,14 @@ F01 与 F03 使单纯替换数据库不足以自动解决问题。即便更换�
 
 F02 的假设来自 `changedTick` 与普通 store 查询的更新方式，F05 来自子组件与草稿字段更新路径，均需通过最小补丁后复测确认。F06 需要检查按钮叠层的命中。当前结论只确认复现现象，不把候选根因当成已修复结果。
 
-### 选录证据
+### 历史截图
 
-日期摘要与输入值冲突。
+以下链接指向保留验收截图的 Git 版本，记录的是本报告对应的旧界面。
 
-![日期摘要和输入控件不一致](validation-assets/date-stale.png)
-
-存档损坏后，旧详情仍显示保存成功。
-
-![损坏存档时仍提示保存成功](validation-assets/false-success.png)
-
-新添加的 2×4 汇总卡三行未设置，底部内容越界。
-
-![汇总卡未显示事项且布局超出卡片](validation-assets/summary-card.png)
-
-时间线对损坏 JSON 显式报告错误。
-
-![时间线读取失败](validation-assets/timeline-error.png)
+- [日期摘要和输入控件不一致](https://github.com/Qi1e/ToDone/blob/2aa2490e85b5cf2ea6f674524fc29916309391b0/docs/validation-assets/date-stale.png)
+- [存档损坏后仍提示保存成功](https://github.com/Qi1e/ToDone/blob/2aa2490e85b5cf2ea6f674524fc29916309391b0/docs/validation-assets/false-success.png)
+- [汇总卡三行未设置且底部越界](https://github.com/Qi1e/ToDone/blob/2aa2490e85b5cf2ea6f674524fc29916309391b0/docs/validation-assets/summary-card.png)
+- [时间线读取失败](https://github.com/Qi1e/ToDone/blob/2aa2490e85b5cf2ea6f674524fc29916309391b0/docs/validation-assets/timeline-error.png)
 
 ## 从产品目的判断优点与缺点
 
