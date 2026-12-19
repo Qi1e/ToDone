@@ -1,14 +1,22 @@
 import { common } from '@kit.AbilityKit';
-import { formBindingData, formProvider } from '@kit.FormKit';
-import { CardConfig, CardInstance, cardTypeFromFormName, legacyCardSeeds, toggleMatterId } from '../domain/CardConfig';
+import { formInfo, formProvider } from '@kit.FormKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
+import { CardConfig, CardInstance, cardTypeFromFormName, legacyCardSeeds } from '../domain/CardConfig';
 import { MatterStore } from '../store/MatterStore';
 import { RdbCardPersistence } from '../store/RdbCardPersistence';
-import { createCardBindingData } from '../widget/CardData';
+import { CardRefreshResult, refreshKnownCards } from '../widget/CardRefresh';
 
-export interface CardRefreshSummary {
-  requested: number;
-  succeeded: number;
-  failed: number;
+interface PublishedCard {
+  formId: string;
+  name: string;
+  dimension: string;
+}
+
+export function dimensionLabel(value: number): string {
+  if (value === formInfo.FormDimension.Dimension_2_2) return '2×2';
+  if (value === formInfo.FormDimension.Dimension_2_4) return '2×4';
+  if (value === formInfo.FormDimension.Dimension_4_4) return '4×4';
+  return '';
 }
 
 // 卡片应用服务：管理卡片实例、旧数据迁移和全量刷新。
@@ -45,82 +53,76 @@ export class CardServices {
     await this.persistence.markLegacyMigrated();
   }
 
-  list(): Promise<CardInstance[]> {
-    return this.persistence.list();
+  private async published(): Promise<PublishedCard[] | undefined> {
+    if (deviceInfo.sdkApiVersion >= 20) {
+      try {
+        const result: PublishedCard[] = [];
+        for (const info of await formProvider.getPublishedRunningFormInfos()) {
+          result.push({ formId: info.formId, name: info.formName, dimension: dimensionLabel(info.dimension) });
+        }
+        return result;
+      } catch (error) {
+        console.warn('ToDone 暂时无法读取系统卡片清单，使用已登记的卡片');
+      }
+    }
+    return undefined;
+  }
+
+  // 系统清单可补齐早期仅记录 ID 的卡片。未返回的旧记录仍保留在库中。
+  async list(): Promise<CardInstance[]> {
+    const running = await this.published();
+    const stored = await this.persistence.list();
+    if (!running) return stored;
+    const byId = new Map<string, CardInstance>();
+    for (const entry of stored) byId.set(entry.formId, entry);
+    const result: CardInstance[] = [];
+    for (const info of running) {
+      const card = byId.get(info.formId) ?? await this.ensureRegistered(info.formId, info.name, info.dimension);
+      if (!card) continue;
+      card.formName = info.name;
+      card.cardType = cardTypeFromFormName(info.name);
+      card.config.dimension = info.dimension || card.config.dimension;
+      result.push(card);
+    }
+    return result.sort((a: CardInstance, b: CardInstance) => a.createdAt - b.createdAt || a.formId.localeCompare(b.formId));
   }
 
   get(formId: string): Promise<CardInstance | null> {
     return this.persistence.get(formId);
   }
 
-  register(formId: string, formName: string, cardType: string, config: CardConfig): Promise<void> {
-    return this.persistence.register(formId, formName, cardType, config);
-  }
-
-  updateConfig(formId: string, config: CardConfig): Promise<void> {
-    return this.persistence.updateConfig(formId, config);
+  updateConfig(card: CardInstance, config: CardConfig): Promise<void> {
+    return this.persistence.updateConfig(card.formId, config, card.revision);
   }
 
   remove(formId: string): Promise<void> {
     return this.persistence.remove(formId);
   }
 
-  // 新卡首次注册：已存在则返回原记录，不覆盖已有配置；新卡继承当前全局选择。
-  async ensureRegistered(formId: string, formName: string): Promise<CardInstance | null> {
+  async ensureRegistered(formId: string, formName: string, dimension: string): Promise<CardInstance | null> {
+    if (!formId) return null;
     const existing = await this.persistence.get(formId);
     if (existing) return existing;
-    const state = MatterStore.getInstance().readState();
-    const config: CardConfig = {};
-    if (state.singleCardMatterId) config.matterId = state.singleCardMatterId;
-    if (state.summaryCardMatterIds.length > 0) config.matterIds = state.summaryCardMatterIds.slice(0, 3);
+    const config: CardConfig = { dimension, matterIds: [] };
     await this.persistence.register(formId, formName, cardTypeFromFormName(formName), config);
     return this.persistence.get(formId);
   }
 
-  // 设置页是全局选择：批量更新所有单卡/兼容卡的绑定事项；返回更新数量。
-  async setSingleMatter(matterId: string): Promise<number> {
-    const cards = await this.persistence.list();
-    let updated = 0;
-    for (const card of cards) {
-      if (card.cardType === 'single' || card.cardType === 'legacy') {
-        const config: CardConfig = { matterId: matterId };
-        if (card.config.matterIds) config.matterIds = card.config.matterIds;
-        await this.persistence.updateConfig(card.formId, config);
-        updated++;
-      }
-    }
-    return updated;
+  private refreshQueue: Promise<void> = Promise.resolve();
+
+  refreshAll(store: MatterStore, first: string = ''): Promise<CardRefreshResult> {
+    return this.refresh(store, undefined, first);
   }
 
-  async toggleSummaryMatter(matterId: string): Promise<number> {
-    const cards = await this.persistence.list();
-    let updated = 0;
-    for (const card of cards) {
-      if (card.cardType === 'summary' || card.cardType === 'legacy') {
-        const current = card.config.matterIds ? card.config.matterIds : [];
-        const config: CardConfig = {};
-        if (card.config.matterId) config.matterId = card.config.matterId;
-        config.matterIds = toggleMatterId(current, matterId, 3);
-        await this.persistence.updateConfig(card.formId, config);
-        updated++;
-      }
-    }
-    return updated;
-  }
-
-  async refreshAll(store: MatterStore): Promise<CardRefreshSummary> {
-    const cards = await this.persistence.list();
-    let succeeded = 0;
-    let failed = 0;
-    for (const card of cards) {
-      try {
-        const data = createCardBindingData(store, card.formId, card);
-        await formProvider.updateForm(card.formId, formBindingData.createFormBindingData(data));
-        succeeded++;
-      } catch (error) {
-        failed++;
-      }
-    }
-    return { requested: cards.length, succeeded: succeeded, failed: failed };
+  refresh(store: MatterStore, ids?: string[], first: string = ''): Promise<CardRefreshResult> {
+    const work = this.refreshQueue.then(async (): Promise<CardRefreshResult> => {
+      const running = await this.list();
+      const cards = ids ? running.filter((card: CardInstance) => ids.includes(card.formId)) : running;
+      const index = cards.findIndex((card: CardInstance) => card.formId === first);
+      if (index > 0) cards.unshift(cards.splice(index, 1)[0]);
+      return refreshKnownCards(store, cards);
+    });
+    this.refreshQueue = work.then((): void => {}, (): void => {});
+    return work;
   }
 }

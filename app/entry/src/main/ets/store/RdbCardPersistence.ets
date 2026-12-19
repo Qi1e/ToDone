@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { preferences, relationalStore } from '@kit.ArkData';
 import { CardConfig, CardInstance, parseCardConfig, serializeCardConfig } from '../domain/CardConfig';
 import { CardRepository } from '../contracts/CardRepository';
+import { MatterDataError } from '../domain/MatterSnapshot';
 import { SchemaMigrator } from './SchemaMigrator';
 
 const DATABASE_NAME = 'todone_matter.db';
@@ -19,7 +20,12 @@ export class RdbCardPersistence implements CardRepository {
   }
 
   private database(): Promise<relationalStore.RdbStore> {
-    if (!this.opening) this.opening = this.open();
+    if (!this.opening) {
+      this.opening = this.open().catch((error: Error) => {
+        this.opening = undefined;
+        throw error;
+      });
+    }
     return this.opening;
   }
 
@@ -69,11 +75,19 @@ export class RdbCardPersistence implements CardRepository {
       [formId, formName, cardType, serializeCardConfig(config), now, now]);
   }
 
-  async updateConfig(formId: string, config: CardConfig): Promise<void> {
+  async updateConfig(formId: string, config: CardConfig, expectedRevision: number): Promise<void> {
     const database = await this.database();
-    await database.executeSql(
-      'UPDATE ' + TABLE + ' SET config_json = ?, revision = revision + 1, updated_at = ? WHERE form_id = ?',
-      [serializeCardConfig(config), Date.now(), formId]);
+    let changed: number;
+    try {
+      changed = await database.update({
+        config_json: serializeCardConfig(config),
+        revision: expectedRevision + 1,
+        updated_at: Date.now()
+      }, new relationalStore.RdbPredicates(TABLE).equalTo('form_id', formId).equalTo('revision', expectedRevision));
+    } catch (error) {
+      throw new MatterDataError('MAT-CARD-SAVE', '卡片设置尚未确认，请重试');
+    }
+    if (changed !== 1) throw new MatterDataError('MAT-CARD', '这张卡片已更改或移除，请重新选择');
   }
 
   async remove(formId: string): Promise<void> {

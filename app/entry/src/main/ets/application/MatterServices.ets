@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { MatterService } from '../contracts/MatterService';
 import { DefaultMatterService } from '../domain/DefaultMatterService';
 import { MatterStore } from '../store/MatterStore';
-import { CardRefreshResult, refreshKnownCards } from '../widget/CardRefresh';
+import { CardRefreshResult } from '../widget/CardRefresh';
 import { CardServices } from './CardServices';
 
 export class MatterServices {
@@ -39,12 +39,12 @@ export class MatterServices {
     try {
       const cards = CardServices.get(MatterServices.context);
       await cards.init();
-      const result = await refreshKnownCards(MatterStore.getInstance(), await cards.list());
+      const result = await cards.refreshAll(MatterStore.getInstance());
       return completedAction ? {
         requested: result.requested,
         succeeded: result.succeeded,
         failed: result.failed,
-        message: completedAction
+        message: result.failed ? completedAction + '，' + result.failed + ' 张卡片刷新失败' : completedAction
       } : result;
     } catch (error) {
       return {

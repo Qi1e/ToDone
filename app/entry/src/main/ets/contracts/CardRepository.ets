@@ -5,6 +5,6 @@ export interface CardRepository {
   list(): Promise<CardInstance[]>;
   get(formId: string): Promise<CardInstance | null>;
   register(formId: string, formName: string, cardType: string, config: CardConfig): Promise<void>;
-  updateConfig(formId: string, config: CardConfig): Promise<void>;
+  updateConfig(formId: string, config: CardConfig, expectedRevision: number): Promise<void>;
   remove(formId: string): Promise<void>;
 }

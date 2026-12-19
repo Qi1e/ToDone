@@ -4,11 +4,29 @@ import { window } from '@kit.ArkUI';
 import { TimelineReminders } from '../application/TimelineReminders';
 import { MatterServices } from '../application/MatterServices';
 import { timelineReadCode } from '../domain/TimelineReadError';
+import { CardRoute } from '../widget/CardRoute';
 import { MatterStore } from '../store/MatterStore';
 
 export default class EntryAbility extends UIAbility {
+  private stage?: window.WindowStage;
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    CardRoute.receive(want);
     hilog.info(0x0000, 'ToDone', 'EntryAbility created');
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    CardRoute.receive(want);
+    if (!this.stage || !CardRoute.hasPending()) return;
+    try {
+      CardRoute.open(this.stage.getMainWindowSync().getUIContext());
+    } catch (error) {
+      hilog.warn(0x0000, 'ToDone', 'Desktop navigation waiting for window');
+    }
+  }
+
+  onWindowStageDestroy(): void {
+    this.stage = undefined;
   }
 
   onForeground(): void {
@@ -36,7 +54,9 @@ export default class EntryAbility extends UIAbility {
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         hilog.error(0x0000, 'ToDone', `load content failed: ${JSON.stringify(err)}`);
+        return;
       }
+      this.stage = windowStage;
     });
   }
 }
