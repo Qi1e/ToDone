@@ -10,7 +10,7 @@ import {
   formatDate,
   timeConfigTitle
 } from '../common/DateFormat';
-import { Colors, Radius, Space, TABULAR_NUMS, TypeSize, TypeWeight } from '../common/Theme';
+import { Colors, Radius, Space, TABULAR_NUMS, TypeSize, TypeWeight, resolveClusterColor } from '../common/Theme';
 import { MatterDateEditor } from '../components/MatterDateEditor';
 import { ModuleIcon } from '../components/ModuleIcon';
 import { TimelineAttachmentButton, TimelineAttachmentList } from '../components/TimelineAttachments';
@@ -135,6 +135,9 @@ struct CreateMatter {
   @State unavailable: boolean = false;
   @State picking: boolean = false;
   @State candidates: Matter[] = [];
+  @State linkQuery: string = '';
+  @State linkedIds: string[] = [];
+  @State linkOptionCount: number = 0;
   @State editingItemId: string = '';
   @State titleFocused: boolean = false;
   @State confirmExit: boolean = false;
@@ -225,6 +228,7 @@ struct CreateMatter {
 
     this.attachmentSession.retain(this.draft.attachments);
     this.syncStateFromDraft();
+    this.syncLinkMeta();
     this.previewLinks = this.noteHasUrl(this.draft.note);
     this.ready = true;
   }
@@ -292,6 +296,10 @@ struct CreateMatter {
 
   onBackPress(): boolean {
     if (this.busy || this.importingAttachment) return true;
+    if (this.picking) {
+      this.closeLinkPicker();
+      return true;
+    }
     if (this.newTagOpen) {
       this.newTagOpen = false;
       return true;
@@ -317,9 +325,12 @@ struct CreateMatter {
     this.expanded = this.fromTimeline ? ModuleType.Deadline : '';
     this.invalid = '';
     this.feedback = '';
+    this.picking = false;
+    this.linkQuery = '';
     this.editingItemId = '';
     this.resumed = false;
     this.previewLinks = this.noteHasUrl(this.draft.note);
+    this.syncLinkMeta();
     this.changed();
   }
 
@@ -330,6 +341,9 @@ struct CreateMatter {
       return;
     }
     this.expanded = type;
+    if (type === ModuleType.Checklist) {
+      this.syncLinkMeta();
+    }
     this.scrollToModule(type);
   }
 
@@ -343,13 +357,146 @@ struct CreateMatter {
     }
     this.expanded = type;
     this.picking = false;
+    this.linkQuery = '';
+    if (type === ModuleType.Checklist) {
+      this.syncLinkMeta();
+    }
     this.scrollToModule(type);
   }
 
   private disable(type: ModuleType): void {
     this.draft.types = this.draft.types.filter((item: ModuleType) => item !== type);
     if (this.expanded === type) this.expanded = '';
+    if (type === ModuleType.Checklist && this.picking) this.closeLinkPicker();
     this.changed();
+  }
+
+  private buildLinkPool(): Matter[] {
+    if (this.ownerId) return [];
+    const seen: Set<string> = new Set();
+    const pool: Matter[] = [];
+    for (const item of this.draft.items) {
+      if (!item.targetId || seen.has(item.targetId)) continue;
+      const linked = this.service.findMatter(item.targetId);
+      if (linked) {
+        seen.add(linked.id);
+        pool.push(linked);
+      }
+    }
+    for (const matter of this.service.linkCandidates(this.draft, this.ownerId)) {
+      if (seen.has(matter.id)) continue;
+      seen.add(matter.id);
+      pool.push(matter);
+    }
+    return pool;
+  }
+
+  private syncLinkMeta(): void {
+    const ids: string[] = [];
+    for (const item of this.draft.items) {
+      if (item.targetId && !ids.includes(item.targetId)) {
+        ids.push(item.targetId);
+      }
+    }
+    this.linkedIds = ids;
+    this.linkOptionCount = this.ownerId ? 0 : this.buildLinkPool().length;
+  }
+
+  private openLinkPicker(): void {
+    if (this.busy || this.draft.token || this.ownerId) return;
+    this.linkQuery = '';
+    this.candidates = this.buildLinkPool();
+    this.syncLinkMeta();
+    this.picking = true;
+  }
+
+  private closeLinkPicker(): void {
+    this.picking = false;
+    this.linkQuery = '';
+  }
+
+  private isMatterLinked(matterId: string): boolean {
+    return this.linkedIds.includes(matterId);
+  }
+
+  private toggleLinkedMatter(matter: Matter): void {
+    if (this.isMatterLinked(matter.id)) {
+      this.draft.items = this.draft.items.filter((item: EditorItem) => item.targetId !== matter.id);
+    } else {
+      this.draft.items = this.draft.items.concat({
+        id: createId('link'),
+        title: matter.title,
+        targetId: matter.id
+      });
+    }
+    this.syncLinkMeta();
+    this.changed();
+  }
+
+  private filteredCandidates(): Matter[] {
+    const keyword = this.linkQuery.trim().toLowerCase();
+    if (keyword.length === 0) {
+      return this.candidates;
+    }
+    return this.candidates.filter((matter: Matter) => {
+      const titleMatch = matter.title.toLowerCase().includes(keyword);
+      const descMatch = (matter.description ?? '').toLowerCase().includes(keyword);
+      const subMatch = this.candidateSubtitle(matter).toLowerCase().includes(keyword);
+      return titleMatch || descMatch || subMatch;
+    });
+  }
+
+  private candidateSubtitle(matter: Matter): string {
+    const parts: string[] = [];
+    const desc = (matter.description ?? '').trim();
+    if (desc.length > 0) {
+      parts.push(desc);
+    }
+    const moduleLabels: string[] = [];
+    for (const module of matter.enabledModules) {
+      if (module.moduleType === ModuleType.Countdown || module.moduleType === ModuleType.Progress) {
+        continue;
+      }
+      if (module.moduleType === ModuleType.Deadline) {
+        try {
+          const config = JSON.parse(module.configJson) as DeadlineConfig;
+          if (Number.isFinite(config.timestamp)) {
+            parts.push(dateSummary(config));
+            continue;
+          }
+        } catch (error) {
+          // 配置异常时回退显示模块名称。
+        }
+      }
+      const label = moduleLabel(module.moduleType);
+      if (!moduleLabels.includes(label)) {
+        moduleLabels.push(label);
+      }
+    }
+    if (moduleLabels.length > 0) {
+      parts.push(moduleLabels.join(' · '));
+    }
+    return parts.length > 0 ? parts.join(' · ') : '暂无说明';
+  }
+
+  private candidateClusterColor(matter: Matter): Resource | undefined {
+    if (!matter.clusterId) {
+      return undefined;
+    }
+    return resolveClusterColor(MatterServices.clusterColor(matter.clusterId));
+  }
+
+  private linkTriggerStatusText(): string {
+    if (this.ownerId) {
+      return '不可嵌套关联';
+    }
+    if (this.linkOptionCount === 0 && this.linkedIds.length === 0) {
+      return '暂无可关联事项';
+    }
+    if (this.linkedIds.length > 0) {
+      return `已关联 ${this.linkedIds.length} / 可选 ${this.linkOptionCount}`;
+    }
+    return `可选 ${this.linkOptionCount} 项`;
   }
 
   private moduleStartIndex(): number {
@@ -684,6 +831,17 @@ struct CreateMatter {
     .height('100%')
     .backgroundColor(Colors.bg)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .bindSheet($$this.picking, this.LinkPickerSheet(), {
+      height: SheetSize.MEDIUM,
+      showClose: false,
+      dragBar: true,
+      backgroundColor: Colors.card,
+      maskColor: '#59191714',
+      onWillDismiss: (action: DismissSheetAction) => {
+        this.linkQuery = '';
+        action.dismiss();
+      }
+    })
   }
 
   @Builder
@@ -1573,49 +1731,38 @@ struct CreateMatter {
     }
     .width('100%');
 
-    Button('↗ 关联已有事项')
-      .type(ButtonType.Normal)
-      .constraintSize({ minHeight: 44 })
-      .fontSize(TypeSize.body)
-      .fontWeight(TypeWeight.semibold)
-      .fontColor(Colors.ink)
-      .backgroundColor(Color.Transparent)
-      .borderRadius(Radius.card)
-      .padding({ left: 0, right: Space.md })
-      .onClick(() => {
-        this.picking = !this.picking;
-        this.candidates = this.service.linkCandidates(this.draft, this.ownerId);
-      });
-
-    if (this.picking) {
-      Column({ space: Space.sm }) {
-        if (!this.candidates.length) {
-          Text('暂无可关联事项')
-            .fontSize(TypeSize.bodySmall)
-            .fontColor(Colors.inkSoft);
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: Space.sm }) {
+        Text('↗ 关联已有事项')
+          .fontSize(TypeSize.body)
+          .fontWeight(TypeWeight.semibold)
+          .fontColor(Colors.ink)
+          .layoutWeight(1);
+        Text(this.linkTriggerStatusText())
+          .fontSize(TypeSize.meta)
+          .fontWeight(TypeWeight.regular)
+          .fontColor(Colors.inkSoft)
+          .fontFeature(TABULAR_NUMS);
+        if (!this.ownerId) {
+          Text('▾')
+            .fontSize(TypeSize.meta)
+            .fontColor(Colors.inkMuted);
         }
-        ForEach(this.candidates, (matter: Matter) => {
-          Button(matter.title)
-            .type(ButtonType.Normal)
-            .width('100%')
-            .constraintSize({ minHeight: 40 })
-            .fontSize(TypeSize.body)
-            .fontWeight(TypeWeight.regular)
-            .fontColor(Colors.ink)
-            .backgroundColor(Colors.card)
-            .borderRadius(Radius.card)
-            .onClick(() => {
-              this.draft.items = this.draft.items.concat({ id: createId('link'), title: matter.title, targetId: matter.id });
-              this.picking = false;
-              this.changed();
-            });
-        }, (matter: Matter) => matter.id);
       }
       .width('100%')
-      .padding(Space.sm)
-      .backgroundColor(Colors.wash)
-      .borderRadius(Radius.card);
+      .alignItems(VerticalAlign.Center);
     }
+    .width('100%')
+    .constraintSize({ minHeight: 42 })
+    .backgroundColor(Colors.wash)
+    .borderRadius(Radius.card)
+    .padding({ left: Space.md, right: Space.md })
+    .enabled(!this.ownerId)
+    .opacity(this.ownerId ? 0.4 : 1)
+    .accessibilityText('关联已有事项，' + this.linkTriggerStatusText())
+    .onClick(() => {
+      this.openLinkPicker();
+    });
 
     ForEach(this.draft.items, (item: EditorItem) => {
       Row({ space: Space.sm }) {
@@ -1676,6 +1823,7 @@ struct CreateMatter {
           .onClick(() => {
             this.draft.items = this.draft.items.filter((entry: EditorItem) => entry.id !== item.id);
             if (this.editingItemId === item.id) this.editingItemId = '';
+            this.syncLinkMeta();
             this.changed();
           });
       }
@@ -1683,5 +1831,203 @@ struct CreateMatter {
       .padding({ top: Space.sm, bottom: Space.sm })
       .border({ width: { bottom: 1 }, color: Colors.hairline });
     }, (item: EditorItem) => item.id);
+  }
+
+  @Builder
+  private LinkPickerSheet() {
+    Column({ space: Space.md }) {
+      Row({ space: Space.sm }) {
+        Text('关联已有事项')
+          .fontSize(TypeSize.title)
+          .fontWeight(TypeWeight.semibold)
+          .fontColor(Colors.ink);
+        Text(`已选 ${this.linkedIds.length}`)
+          .fontSize(TypeSize.meta)
+          .fontWeight(TypeWeight.regular)
+          .fontColor(Colors.inkMuted)
+          .fontFeature(TABULAR_NUMS);
+        Blank();
+        Button('完成')
+          .type(ButtonType.Normal)
+          .constraintSize({ minHeight: 44 })
+          .fontSize(TypeSize.body)
+          .fontWeight(TypeWeight.semibold)
+          .fontColor(Colors.ink)
+          .backgroundColor(Color.Transparent)
+          .borderRadius(Radius.card)
+          .padding({ left: Space.sm, right: 0 })
+          .onClick(() => {
+            this.closeLinkPicker();
+          });
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 44 })
+      .alignItems(VerticalAlign.Center);
+
+      if (this.candidates.length > 0) {
+        Row({ space: Space.xs }) {
+          TextInput({ placeholder: '搜索事项标题或说明', text: this.linkQuery })
+            .constraintSize({ minHeight: 40 })
+            .fontSize(TypeSize.body)
+            .fontColor(Colors.ink)
+            .placeholderColor(Colors.inkMuted)
+            .caretColor(Colors.red)
+            .backgroundColor(Color.Transparent)
+            .padding({ left: Space.md, right: Space.sm })
+            .layoutWeight(1)
+            .onChange((value: string) => {
+              this.linkQuery = value;
+            });
+          if (this.linkQuery.length > 0) {
+            Button('清空')
+              .type(ButtonType.Normal)
+              .constraintSize({ minHeight: 40 })
+              .fontSize(TypeSize.bodySmall)
+              .fontWeight(TypeWeight.regular)
+              .fontColor(Colors.inkSoft)
+              .backgroundColor(Color.Transparent)
+              .borderRadius(Radius.card)
+              .padding({ left: Space.sm, right: Space.md })
+              .onClick(() => {
+                this.linkQuery = '';
+              });
+          }
+        }
+        .width('100%')
+        .backgroundColor(Colors.wash)
+        .borderRadius(Radius.card)
+        .alignItems(VerticalAlign.Center);
+      }
+
+      if (this.candidates.length === 0) {
+        Column() {
+          Text('暂无可关联事项，仅支持关联未启用列表且未被其他列表引用的事项')
+            .fontSize(TypeSize.bodySmall)
+            .fontWeight(TypeWeight.regular)
+            .fontColor(Colors.inkSoft)
+            .width('100%');
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({ top: Space.md });
+      } else if (this.filteredCandidates().length === 0) {
+        Column() {
+          Text('没有找到匹配的事项')
+            .fontSize(TypeSize.bodySmall)
+            .fontWeight(TypeWeight.regular)
+            .fontColor(Colors.inkSoft)
+            .width('100%');
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({ top: Space.md });
+      } else {
+        List() {
+          ForEach(this.filteredCandidates(), (matter: Matter) => {
+            ListItem() {
+              this.LinkCandidateRow(matter);
+            }
+          }, (matter: Matter) => matter.id + '_' + (this.isMatterLinked(matter.id) ? '1' : '0'));
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off);
+      }
+
+      Text('可连续多选；仅展示未启用列表且未被其他列表引用的事项')
+        .fontSize(TypeSize.meta)
+        .fontWeight(TypeWeight.regular)
+        .fontColor(Colors.inkMuted)
+        .width('100%')
+        .padding({ top: Space.sm })
+        .border({ width: { top: 1 }, color: Colors.hairline });
+    }
+    .width('100%')
+    .height('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({
+      left: Space.page,
+      right: Space.page,
+      top: Space.xs,
+      bottom: Space.md
+    })
+    .backgroundColor(Colors.card);
+  }
+
+  @Builder
+  private LinkCandidateRow(matter: Matter) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: Space.md }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width(20)
+            .height(20)
+            .borderRadius(Radius.chip)
+            .backgroundColor(this.isMatterLinked(matter.id) ? Colors.ink : Color.Transparent)
+            .border({ width: 1, color: this.isMatterLinked(matter.id) ? Colors.ink : Colors.line });
+          if (this.isMatterLinked(matter.id)) {
+            Text('✓')
+              .fontSize(TypeSize.meta)
+              .fontWeight(TypeWeight.semibold)
+              .fontColor(Colors.bg);
+          }
+        }
+        .width(20)
+        .height(20);
+
+        Column({ space: Space.xs }) {
+          Row({ space: Space.xs }) {
+            if (this.candidateClusterColor(matter)) {
+              Column()
+                .width(8)
+                .height(8)
+                .borderRadius(4)
+                .backgroundColor(this.candidateClusterColor(matter) ?? Colors.ink);
+            }
+            Text(matter.title)
+              .fontSize(TypeSize.body)
+              .fontWeight(this.isMatterLinked(matter.id) ? TypeWeight.semibold : TypeWeight.regular)
+              .fontColor(Colors.ink)
+              .textAlign(TextAlign.Start)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center);
+
+          Text(this.candidateSubtitle(matter))
+            .fontSize(TypeSize.meta)
+            .fontWeight(TypeWeight.regular)
+            .fontColor(Colors.inkMuted)
+            .fontFeature(TABULAR_NUMS)
+            .textAlign(TextAlign.Start)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%');
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1);
+
+        if (this.isMatterLinked(matter.id)) {
+          Text('已关联')
+            .fontSize(TypeSize.meta)
+            .fontWeight(TypeWeight.regular)
+            .fontColor(Colors.inkSoft);
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 56 })
+    .padding({ left: 0, right: 0, top: Space.sm, bottom: Space.sm })
+    .backgroundColor(Color.Transparent)
+    .borderRadius(Radius.card)
+    .border({ width: { top: 1 }, color: Colors.hairline })
+    .accessibilityText(matter.title + (this.isMatterLinked(matter.id) ? '，已关联，点击取消关联' : '，未关联，点击关联'))
+    .onClick(() => {
+      this.toggleLinkedMatter(matter);
+    });
   }
 }

@@ -29,6 +29,13 @@ export class MatterServices {
     return MatterServices.previewMode;
   }
 
+  static clusterColor(clusterId?: string): string {
+    if (!clusterId || MatterServices.previewMode) {
+      return '';
+    }
+    return MatterStore.getInstance().clusterColor(clusterId);
+  }
+
   static async requestCardRefresh(completedAction?: string): Promise<CardRefreshResult> {
     if (MatterServices.previewMode) {
       return { requested: 0, succeeded: 0, failed: 0, message: '预览数据仅保存在内存中' };
