@@ -21,6 +21,12 @@
 | 失效与清理 | 单事项失效后提示重新配置，汇总卡只保留有效行。通过 App 和桌面清理两条演示事项与五张临时卡，复核原有 8 个事项、6 张卡及其绑定，演示事项的模块、计数与清单均已清除。 |
 | 运行时边界 | 模拟器桌面渲染进程尝试计时器时出现 `ReferenceError: clearTimeout is not defined`。已移除卡面定时器，重试通过请求 ID、回执和再次点击时的时间差判断。 |
 
+## 合并后补拍（2026-12-19）
+
+基于 `main@6583ffa` 的临时构建仅替换初始示例数据，在 Pura 90 模拟器（API 24）上检查了[三种尺寸的卡片](screenshots/README.md)。速写打卡后连续天数从 6 变为 7，慢跑点「+5」后当天跑量从 3 公里变为 8 公里。汇总卡首行横滑到时间，再点页点查看备注，另外两行保持原位，见[截图序列](images/widget-layouts.gif)。
+
+这次记录覆盖桌面显示与操作反馈，未核对数据库流水，未在物理设备或平板复验。
+
 ## 复验方法
 
 1. 用 `node scripts/verify.mjs --build` 构建，`hdc list targets` 核对目标后以 `hdc install -r app/entry/build/default/outputs/default/entry-default-signed.hap` 覆盖安装。保留已有桌面和数据。

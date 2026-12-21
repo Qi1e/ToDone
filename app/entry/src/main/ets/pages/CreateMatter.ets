@@ -329,8 +329,8 @@ struct CreateMatter {
     this.linkQuery = '';
     this.editingItemId = '';
     this.resumed = false;
-    this.previewLinks = this.noteHasUrl(this.draft.note);
     this.syncLinkMeta();
+    this.previewLinks = this.noteHasUrl(this.draft.note);
     this.changed();
   }
 
@@ -403,7 +403,7 @@ struct CreateMatter {
   }
 
   private openLinkPicker(): void {
-    if (this.busy || this.draft.token || this.ownerId) return;
+    if (this.busy || this.importingAttachment || this.draft.token || this.ownerId) return;
     this.linkQuery = '';
     this.candidates = this.buildLinkPool();
     this.syncLinkMeta();

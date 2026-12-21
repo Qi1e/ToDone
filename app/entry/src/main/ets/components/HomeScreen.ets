@@ -1,7 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
 import { MatterServices } from '../application/MatterServices';
-import { BackupService } from '../application/BackupService';
 import { cleanMatterAttachmentFiles } from '../application/TimelineAttachmentFiles';
 import { TimelineReminders } from '../application/TimelineReminders';
 import { formatDate, pad2 } from '../common/DateFormat';
@@ -74,7 +73,6 @@ export struct HomeScreen {
   @State current: TimelineBlock = { id: '', title: '', startAt: 0, endAt: 0, note: '' };
   @State private matterLoading: boolean = true;
   @State private matterReadError: string = '';
-  @State private exporting: boolean = false;
   private unsubscribeMatters?: () => void;
 
   aboutToAppear(): void {
@@ -142,20 +140,6 @@ export struct HomeScreen {
     }
   }
 
-  private async exportBackup(): Promise<void> {
-    if (!this.abilityContext || this.exporting) return;
-    this.exporting = true;
-    try {
-      const path = await BackupService.exportAll(this.abilityContext);
-      const name = path.slice(path.lastIndexOf('/') + 1);
-      this.getUIContext().getPromptAction().showToast({ message: '已导出备份 ' + name });
-    } catch (error) {
-      this.getUIContext().getPromptAction().showToast({ message: '导出失败：' + ((error as Error).message ?? '请重试') });
-    } finally {
-      this.exporting = false;
-    }
-  }
-
   private consumeFocusScheduleDay(): void {
     const focusDay = AppStorage.get<number>('todone_focus_schedule_day');
     if (typeof focusDay === 'number' && Number.isFinite(focusDay) && focusDay > 0) {
@@ -196,9 +180,7 @@ export struct HomeScreen {
 
   private handleBack(): boolean {
     if (this.showSheet) return false;
-    if (this.tab === HomeTab.Settings) {
-      this.tab = HomeTab.Cards;
-    } else if (this.calendarLevel > 0) {
+    if (this.calendarLevel > 0) {
       this.calendarLevel--;
     } else if (this.tab === HomeTab.Cards && this.searchOpen) {
       this.searchOpen = false;
@@ -552,7 +534,11 @@ export struct HomeScreen {
   }
 
   private switchTab(tab: HomeTab): void {
-    if (tab === HomeTab.Review || tab === this.tab || this.showSheet) return;
+    if (tab === this.tab || this.showSheet) return;
+    if (tab === HomeTab.Settings) {
+      router.pushUrl({ url: 'pages/WidgetPreview' });
+      return;
+    }
     this.tab = tab;
     if (tab === HomeTab.Timeline) {
       if (this.abilityContext && !this.matterReadError) {
@@ -582,24 +568,22 @@ export struct HomeScreen {
   @Builder
   private Header() {
     Row({ space: Space.xs }) {
-      Text(this.tab === HomeTab.Settings ? '设置' : this.greeting)
+      Text(this.greeting)
         .layoutWeight(1).fontSize(TypeSize.display).fontWeight(TypeWeight.semibold).fontColor(Colors.ink)
-      if (this.tab !== HomeTab.Settings) {
-        this.HeaderButton(HomeGlyph.Hint, '操作提示', () => {
-          this.getUIContext().getPromptAction().showToast({
-            message: this.tab === HomeTab.Cards
-              ? '点日期筛选当日日程，点卡片打开详情，左划移出关联或删除，长按拖动可缩放插纸排序或贴面成簇。'
-              : '下拉日期展开月历，点便签查看或编辑事项。'
-          });
-        })
-        this.HeaderButton(HomeGlyph.Search, '搜索事项', () => {
-          this.searchOpen = this.tab === HomeTab.Timeline || !this.searchOpen;
-          this.switchTab(HomeTab.Cards);
-        })
-        this.HeaderButton(HomeGlyph.Add, '新建事项', () => {
-          this.openUnifiedCreate();
-        }, !MatterServices.isPreview() && !this.matterReadError && !this.saving, true)
-      }
+      this.HeaderButton(HomeGlyph.Hint, '操作提示', () => {
+        this.getUIContext().getPromptAction().showToast({
+          message: this.tab === HomeTab.Cards
+            ? '点日期筛选当日日程，点卡片打开详情，左划移出关联或删除，长按拖动可缩放插纸排序或贴面成簇。'
+            : '下拉日期展开月历，点便签查看或编辑事项。'
+        });
+      })
+      this.HeaderButton(HomeGlyph.Search, '搜索事项', () => {
+        this.searchOpen = this.tab === HomeTab.Timeline || !this.searchOpen;
+        this.switchTab(HomeTab.Cards);
+      })
+      this.HeaderButton(HomeGlyph.Add, '新建事项', () => {
+        this.openUnifiedCreate();
+      }, !MatterServices.isPreview() && !this.matterReadError && !this.saving, true)
     }.width('100%').height(HOME_HEADER_HEIGHT).padding({ left: Space.page, right: Space.page }).backgroundColor(Colors.bg)
   }
 
@@ -669,7 +653,7 @@ export struct HomeScreen {
             onRetry: () => { this.loadMatters(); },
             onSelectDay: (day: number) => this.handleCalendarPickDay(day),
             onSelectBlock: (block: TimelineBlock) => this.openCalendarBlock(block)
-          }).visibility(this.tab === HomeTab.Settings ? Visibility.None : Visibility.Visible)
+          })
           Stack() {
             MatterCardDeck({
               searchOpen: this.searchOpen,
@@ -705,29 +689,11 @@ export struct HomeScreen {
             }
             if (this.tab === HomeTab.Timeline) {
               Column() { this.TimelineBody() }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
-            } else if (this.tab === HomeTab.Settings) {
-              Column({ space: Space.sm }) {
-                Button('桌面服务卡片').type(ButtonType.Normal).constraintSize({ minHeight: 44 })
-                  .fontSize(TypeSize.body).fontWeight(TypeWeight.semibold).fontColor(Colors.ink)
-                  .backgroundColor(Colors.card).borderRadius(Radius.card)
-                  .border({ width: 1, color: Colors.hairline })
-                  .padding({ left: Space.lg, right: Space.lg })
-                  .opacity(MatterServices.isPreview() ? 0.4 : 1)
-                  .enabled(!MatterServices.isPreview()).onClick(() => router.pushUrl({ url: 'pages/WidgetPreview' }))
-                Button(this.exporting ? '正在导出备份…' : '导出数据备份').type(ButtonType.Normal).constraintSize({ minHeight: 44 })
-                  .fontSize(TypeSize.body).fontWeight(TypeWeight.semibold).fontColor(Colors.ink)
-                  .backgroundColor(Colors.card).borderRadius(Radius.card)
-                  .border({ width: 1, color: Colors.hairline })
-                  .padding({ left: Space.lg, right: Space.lg })
-                  .opacity(this.exporting || MatterServices.isPreview() || !this.abilityContext ? 0.4 : 1)
-                  .enabled(!this.exporting && !MatterServices.isPreview() && !!this.abilityContext)
-                  .onClick(() => this.exportBackup())
-              }.width('100%').height('100%').alignItems(HorizontalAlign.Start).padding(Space.page)
             }
           }.width('100%').layoutWeight(1).clip(true)
-          .accessibilityLevel(this.calendarLevel === 2 && this.tab !== HomeTab.Settings ? 'no-hide-descendants' : 'auto')
+          .accessibilityLevel(this.calendarLevel === 2 ? 'no-hide-descendants' : 'auto')
         }.width('100%').height('100%')
-        if ((this.calendarLevel < 2 || this.tab === HomeTab.Settings) && !this.deckOrganizing) {
+        if (this.calendarLevel < 2 && !this.deckOrganizing) {
           HomeDock({
             tab: this.tab,
             onSelect: (tab: HomeTab) => {

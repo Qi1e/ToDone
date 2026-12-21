@@ -48,7 +48,7 @@
 - [SchemaMigrator.ets](../app/entry/src/main/ets/store/SchemaMigrator.ets)：`ensureMigrated(db)` 建 `schema_meta` 表，按事务执行待迁移步骤、失败回滚并抛 `MAT-MIGRATE`，最后校验版本一致；在 [RdbMatterPersistence.ets](../app/entry/src/main/ets/store/RdbMatterPersistence.ets) 打开数据库时调用。
 - [DataBackup.ets](../app/entry/src/main/ets/domain/DataBackup.ets)：备份包 `buildBackup/parseBackup/validateBackup`（校验格式、版本、事项快照、时间线、附件清单），纯逻辑、可移植。
 - [BackupService.ets](../app/entry/src/main/ets/application/BackupService.ets)：把 `MatterStore.exportSnapshot()` + 时间线 Preferences + `filesDir/timeline_attachments` 附件清单打包写入 `filesDir/backups/`。
-- [MatterStore.ets](../app/entry/src/main/ets/store/MatterStore.ets) 新增 `exportSnapshot()`；首页「设置」页新增「导出数据备份」按钮。
+- [MatterStore.ets](../app/entry/src/main/ets/store/MatterStore.ets) 新增 `exportSnapshot()`；首页「设置」页新增「导出数据备份」按钮。2026-12-21 起底栏设置改为直达卡片设置页，该按钮按用户决定暂时移除，导出服务保留。
 - 新增 `tests/schema-migrations.test.mjs`、`tests/data-backup.test.mjs`，`check-ci` 现为 114 项全通过。
 
 **验收**：`schema_meta` 可读写（幂等建表，当前版本 0）；迁移脚本空跑不破坏现有数据（无迁移步骤时只建表）；导出文件能重新导入（往返 + 校验测试覆盖）。**剩余**：模拟器/真机确认导出文件落盘与重新导入。

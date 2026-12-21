@@ -1,6 +1,6 @@
 # 墨纸 · 界面设计与验收
 
-[原生界面图集](screenshots/README.md)展示 Pura 90 模拟器上的影展示例，关联选择、清单详情与桌面卡片包含开发版设计。下表说明各场景的设计目标。行为边界以[产品规格](../PROJECT_SPEC.md)为准，验收状态见[当前任务](../TODO.md)。
+[原生界面图集](screenshots/README.md)展示 Pura 90 模拟器上的校园影展示例。下表说明各场景的设计目标。行为边界以[产品规格](../PROJECT_SPEC.md)为准，验收状态见[当前任务](../TODO.md)。
 
 ## 先确定这一屏要回答的问题
 
@@ -10,7 +10,8 @@
 | 翻卡时，接下来做什么？ | 常驻态中央两张展开。每张最多两块，优先顺序为时间、计数、列表、备注。搜索和按日查看时收紧摘要。 | [信息选择](../app/entry/src/main/ets/domain/CardInsight.ets) · [高度与层级](../app/entry/src/main/ets/components/CardStackLayout.ets) |
 | 移动卡片，松手会发生什么？ | 右拉浏览全局，左推展开局部。卡缝表示插入，停在卡面等待「松手加入关联」。落定后给出撤销。 | [卡堆](../app/entry/src/main/ets/components/MatterCardDeck.ets) · [拖动布局](../app/entry/src/main/ets/components/DeckOrganizerLayout.ets) |
 | 找时间，今天和明天各有什么空档？ | 同一刻度并排两天，轻点便签看起止和备注。周条、月历和全屏月历共享选中日。 | [日历](../app/entry/src/main/ets/components/TimelineBrowseCalendar.ets) · [双日网格](../app/entry/src/main/ets/components/TimelineGrid.ets) |
-| 执行时，能直接完成什么？ | 详情整行勾选或打开关联项，内容增删和关联放在编辑页。桌面优先放能直接操作的清单和计数。 | [详情](../app/entry/src/main/ets/pages/MatterDetail.ets) · [卡片配置](../app/entry/src/main/ets/pages/WidgetPreview.ets) |
+| 执行时，能直接完成什么？ | 详情整行勾选或打开关联项，内容增删和关联放在编辑页。 | [详情](../app/entry/src/main/ets/pages/MatterDetail.ets) |
+| 桌面空间有限，留下什么？ | 小卡保留关键读数和常用操作。多件事共用一张卡时，每行可以独立翻页，查布展时间时仍能看到跑量。 | [卡片配置](../app/entry/src/main/ets/pages/WidgetPreview.ets) · [布局与翻页对照](images/widget-layouts.gif) |
 
 ## 视觉约定
 
