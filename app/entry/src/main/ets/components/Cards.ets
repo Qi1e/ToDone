@@ -1,5 +1,8 @@
 import { Colors, Radius, resolveClusterColor, TABULAR_NUMS } from '../common/Theme';
-import { DesktopAction, DesktopCheck, DesktopListView, DesktopMetric, DesktopModel, DesktopPage, DesktopRow } from '../domain/DesktopCard';
+import {
+  CompactLayout, compactPageLayout, DesktopAction, DesktopCheck, DesktopListView, DesktopMetric, DesktopModel,
+  DesktopPage, DesktopRow
+} from '../domain/DesktopCard';
 
 function metricText(metric: DesktopMetric): string {
   return (metric.caption + ' ' + metric.value + ' ' + metric.unit).trim();
@@ -244,28 +247,60 @@ struct CardRowView {
   }
 
   @Builder
+  private CompactMetric(metric: DesktopMetric, layout: CompactLayout) {
+    Text(layout.showDetail ? metricText(this.currentMetric(metric)) : compactMetric(this.currentMetric(metric)))
+      .fontWeight(metric.field === 'note' ? 400 : 600)
+      .fontFeature(TABULAR_NUMS).fontColor(metric.urgent ? Colors.red : Colors.ink)
+      .maxLines(metric.field === 'note' ? layout.primaryLines : 1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      .minFontSize(metric.field === 'note' && layout.tightDual ? '13vp' : '14vp')
+      .maxFontSize(layout.primaryMaxFont)
+      .constraintSize({ maxHeight: layout.primaryMaxHeight })
+    if (metric.detail && layout.showDetail) {
+      Text(this.currentMetric(metric).detail).fontColor(Colors.inkMuted).minFontSize('12vp').maxFontSize(12)
+        .fontFeature(TABULAR_NUMS).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        .constraintSize({ maxHeight: 18 })
+    }
+  }
+
+  @Builder
+  private CompactCaption(metric: DesktopMetric, layout: CompactLayout) {
+    Text(compactMetric(this.currentMetric(metric))).minFontSize('12vp').maxFontSize(layout.captionMaxFont)
+      .fontWeight(metric.urgent ? 600 : 400)
+      .fontColor(metric.urgent ? Colors.red : Colors.inkSoft).fontFeature(TABULAR_NUMS)
+      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      .constraintSize({ maxHeight: layout.captionMaxHeight })
+  }
+
+  @Builder
   private Compact(page: DesktopPage) {
+    this.CompactBody(page, compactPageLayout(page))
+  }
+
+  @Builder
+  private CompactBody(page: DesktopPage, layout: CompactLayout) {
     Row({ space: 4 }) {
-      Column({ space: 4 }) {
-        if (page.actions.length && page.checks.length) {
-          this.Metric(page.metrics[0].field === 'count' ? page.metrics[0] : page.metrics[1], 1, false)
+      Column({ space: layout.columnSpace }) {
+        if (layout.dualInteractive) {
+          this.CompactMetric(page.metrics[0].field === 'count' ? page.metrics[0] : page.metrics[1], layout)
           Text('清单 ' + shortValue(page.metrics[0].field === 'list' ? page.metrics[0] : page.metrics[1]))
-            .minFontSize('12vp').maxFontSize(12).fontFeature(TABULAR_NUMS).fontColor(Colors.inkSoft).maxLines(1)
+            .minFontSize('12vp').maxFontSize(layout.captionMaxFont).fontFeature(TABULAR_NUMS)
+            .fontColor(Colors.inkSoft).maxLines(1).constraintSize({ maxHeight: layout.captionMaxHeight })
             .width('100%').textOverflow({ overflow: TextOverflow.Ellipsis })
         } else if (page.metrics.length > 0) {
-          this.Metric(page.metrics[0], page.metrics.length === 1 ? 4 : 2)
-          if (page.metrics[0].field === 'list' && page.metrics[0].ratio >= 0) {
+          this.CompactMetric(page.metrics[0], layout)
+          if (layout.showProgress) {
             this.Progress(page.metrics[0])
           }
         }
-        if (page.metrics.length > 1 && !(page.actions.length && page.checks.length)) {
-          this.Caption(page.metrics[1])
+        if (page.metrics.length > 1 && !layout.dualInteractive) {
+          this.CompactCaption(page.metrics[1], layout)
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      if (page.actions.length > 0 && page.checks.length > 0) {
+      if (layout.dualInteractive) {
         this.Action(page.actions[0], false, page.daily)
       }
-    }.width('100%').layoutWeight(1)
+    }.width('100%').layoutWeight(1).clip(true)
     if (page.checks.length > 0) {
       this.ListLine(page)
     } else if (page.actions.length > 0) {
@@ -660,7 +695,12 @@ export struct DesktopFace {
         Text(this.error).width('100%').minFontSize('11vp').maxFontSize(12).fontWeight(600).fontColor(Colors.red).maxLines(1)
       }
     }.width('100%').height('100%').backgroundColor(Colors.card)
-    .padding({ left: 16, right: 16, top: 8, bottom: this.summary ? 8 : 12 })
+    .padding({
+      left: 16,
+      right: 16,
+      top: this.model.dimension === '2×2' ? 6 : 8,
+      bottom: this.summary ? 8 : this.model.dimension === '2×2' ? 10 : 12
+    })
     .onClick(() => {
       if (this.model.rows.length === 1) this.enter(this.model.rows[0].id);
       else if (!this.model.rows.length) this.enter('');

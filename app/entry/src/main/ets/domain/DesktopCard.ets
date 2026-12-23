@@ -58,6 +58,49 @@ export interface DesktopModel {
   weekdays: string;
 }
 
+export interface CompactLayout {
+  dualInteractive: boolean;
+  tightDual: boolean;
+  primaryLines: number;
+  showDetail: boolean;
+  showProgress: boolean;
+  primaryMaxFont: number;
+  primaryMaxHeight: number;
+  captionMaxFont: number;
+  captionMaxHeight: number;
+  columnSpace: number;
+}
+
+// 2×2 单事项卡在有底部按钮或清单行时，中间正文区仅有约 61 vp；双模块收起次要说明与进度条，避免与底部控件重叠。
+export function compactPageLayout(page: DesktopPage): CompactLayout {
+  const dualInteractive = page.actions.length > 0 && page.checks.length > 0;
+  const hasBottom = page.actions.length > 0 || page.checks.length > 0;
+  const hasMultiple = page.metrics.length > 1;
+  const tightDual = hasMultiple && hasBottom;
+  const first = page.metrics[0];
+  const noteFirst = first?.field === 'note';
+  const primaryLines = !hasMultiple ? (first?.detail ? 3 : 4) : tightDual ? 1 : 2;
+  const showDetail = !hasMultiple || (!hasBottom && !noteFirst);
+  const showProgress = !hasMultiple && first?.field === 'list' && first.ratio >= 0;
+  const primaryMaxFont = noteFirst ? (tightDual ? 14 : 15) : (tightDual ? 20 : 24);
+  const primaryMaxHeight = tightDual ? (noteFirst ? 21 : 27) : (noteFirst ? primaryLines * 22 : 34);
+  const captionMaxFont = tightDual ? 12 : 13;
+  const captionMaxHeight = tightDual ? 17 : 20;
+  const columnSpace = tightDual ? 2 : 4;
+  return {
+    dualInteractive,
+    tightDual,
+    primaryLines,
+    showDetail,
+    showProgress,
+    primaryMaxFont,
+    primaryMaxHeight,
+    captionMaxFont,
+    captionMaxHeight,
+    columnSpace
+  };
+}
+
 const WEEK = '日一二三四五六';
 
 export function desktopFields(state: MatterState, matter: Matter): CardField[] {

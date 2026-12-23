@@ -36,6 +36,7 @@
 
 ## 已知边界与待验收
 
+- 2026-12-23 修复 2×2 单事项卡在同时显示计数/列表与备注（或时间）等双模块时内容与底部按钮/清单行重叠的问题（新增 `compactPageLayout` 收起双模块时的次要副行与进度条，并加最大高度与裁切边界）；已完成 Node 可移植回归测试，尚待在模拟器/真机上核对预览页与桌面 2×2 各类双模块组合及特大字体表现。
 - 列表每次绑定最多 8 条，首组优先未完成项并保留最近两条已完成项。点「换一项」或「换一组」可继续读到末项并循环。修改清单内容、进入关联事项仍在详情或编辑页完成。
 - [华为 FormExtensionAbility 接口说明](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/js-apis-app-form-formextensionability/)限定 `onChangeFormVisibility` 仅对系统应用生效。API 24 卡片编译器拒绝 `onVisibleAreaChange`（11706006）。临时示例切换桌面屏幕、切出再返回时未收到 `onPageShow` 或 `onPageHide`。从卡面打开 ToDone 时主动复位。单纯切屏或切换其他应用时可能保持原页。
 - 不同系统版本、物理设备与平板，系统重启后卡片恢复、长期驻留跨日和刷新调度仍需复验。不能保证零点准时刷新。

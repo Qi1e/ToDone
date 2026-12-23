@@ -48,7 +48,7 @@ test('legacyCardSeeds 为每个 formId 生成带全局选择的兼容卡', () =>
   assert.equal(seeds[1].formId, 'f2');
 });
 
-const { desktopModel, desktopFields, desktopListView, applyDesktopCommand } = bundle.modules['domain/DesktopCard'];
+const { desktopModel, desktopFields, desktopListView, applyDesktopCommand, compactPageLayout } = bundle.modules['domain/DesktopCard'];
 const { cardPreference, cardContainsMatter, withSelection, withPreference, moveField } = bundle.modules['domain/CardConfig'];
 const { MatterState } = bundle.modules['domain/MatterState'];
 const { emptyMatterState } = bundle.modules['domain/MatterSnapshot'];
@@ -386,4 +386,69 @@ test('计数和勾选返回更新的事项，只联动实际显示该事项的�
   assert.equal(cardContainsMatter(old, matter.id), true);
   assert.equal(cardContainsMatter(old, '另外一项'), true);
   assert.equal(cardContainsMatter(old, ''), false);
+});
+
+test('2×2 单事项卡排版预算：单模块保留次要信息，双模块含底部控件时收起副行与进度条防止重叠', () => {
+  const { state, matter, card, page } = desktopFixture();
+  state.addChecklistItem(matter.id, '读第一章');
+  const setFields = (fields) => {
+    card.config = withPreference(card.config, matter.id, { matterId: matter.id, primary: fields, secondary: [] });
+    return page();
+  };
+  const estimatedBodyHeight = (p, layout) => {
+    let h = layout.primaryMaxHeight;
+    if (layout.showDetail && p.metrics[0]?.detail) h += layout.columnSpace + 18;
+    if (layout.showProgress) h += layout.columnSpace + 4;
+    if (p.metrics.length > 1) h += layout.columnSpace + layout.captionMaxHeight;
+    return h;
+  };
+
+  // 单模块保留完整次要信息（累计数值、列表进度条、备注多行）
+  const onlyCount = setFields(['count']);
+  const onlyCountLayout = compactPageLayout(onlyCount);
+  assert.equal(onlyCountLayout.tightDual, false);
+  assert.equal(onlyCountLayout.showDetail, true);
+  assert.ok(estimatedBodyHeight(onlyCount, onlyCountLayout) <= 61);
+
+  const onlyList = setFields(['list']);
+  const onlyListLayout = compactPageLayout(onlyList);
+  assert.equal(onlyListLayout.showProgress, true);
+  assert.ok(estimatedBodyHeight(onlyList, onlyListLayout) <= 61);
+
+  const onlyNote = setFields(['note']);
+  const onlyNoteLayout = compactPageLayout(onlyNote);
+  assert.equal(onlyNoteLayout.primaryLines, 4);
+  assert.ok(estimatedBodyHeight(onlyNote, onlyNoteLayout) <= 92);
+
+  // 所有含底部按钮或清单行的双模块组合均进入紧凑双行模式，且最大高度不超过 51vp（兼容较窄屏与特大字体）
+  const tightPairs = [
+    ['count', 'note'], ['note', 'count'],
+    ['list', 'note'], ['note', 'list'],
+    ['count', 'time'], ['time', 'count'],
+    ['list', 'time'], ['time', 'list'],
+    ['count', 'list'], ['list', 'count']
+  ];
+  for (const pair of tightPairs) {
+    const p = setFields(pair);
+    const layout = compactPageLayout(p);
+    assert.equal(layout.tightDual, true, pair.join('+'));
+    assert.equal(layout.showDetail, false, pair.join('+'));
+    assert.equal(layout.showProgress, false, pair.join('+'));
+    assert.equal(layout.primaryLines, 1, pair.join('+'));
+    assert.ok(estimatedBodyHeight(p, layout) <= 51, `${pair.join('+')} height=${estimatedBodyHeight(p, layout)}`);
+  }
+
+  // 无底部交互控件的双模块组合（时间 + 备注）可保留完整时间说明或两行备注，且不超 92vp
+  const timeNote = setFields(['time', 'note']);
+  const timeNoteLayout = compactPageLayout(timeNote);
+  assert.equal(timeNoteLayout.tightDual, false);
+  assert.equal(timeNoteLayout.showDetail, true);
+  assert.ok(estimatedBodyHeight(timeNote, timeNoteLayout) <= 92);
+
+  const noteTime = setFields(['note', 'time']);
+  const noteTimeLayout = compactPageLayout(noteTime);
+  assert.equal(noteTimeLayout.tightDual, false);
+  assert.equal(noteTimeLayout.primaryLines, 2);
+  assert.equal(noteTimeLayout.showDetail, false);
+  assert.ok(estimatedBodyHeight(noteTime, noteTimeLayout) <= 92);
 });
