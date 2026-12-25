@@ -15,6 +15,10 @@
     {
       "name": "form_desc",
       "value": "ToDone 服务卡片"
+    },
+    {
+      "name": "reminder_permission_reason",
+      "value": "用于在你设定的时间发送事项与日程提醒"
     }
   ]
 }

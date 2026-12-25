@@ -12,7 +12,7 @@ const sources = [
   'domain/DesktopCard', 'domain/DesktopQueue', 'domain/MatterLinks', 'domain/MatterEditor', 'domain/DefaultMatterService', 'mocks/MockMatterService',
   'contracts/TimelineService', 'contracts/TimelinePersistence', 'store/StateStorage', 'domain/TimelineReadError', 'domain/TimelineRecurrence', 'domain/TimelineReminderPlan',
   'domain/DefaultTimelineService', 'domain/RdbTimelineService', 'domain/TimelineLayout', 'domain/TimelineDayRing',
-  'domain/CalendarAnnotation', 'domain/HomeMonthCalendar', 'domain/TimelineNoteLinks',
+  'domain/CalendarAnnotation', 'domain/HomeMonthCalendar', 'domain/TimelineNoteLinks', 'domain/PrivacyLink',
   'components/TimelineBrowseMotion', 'components/CardStackLayout', 'components/DeckOrganizerLayout'
 ];
 

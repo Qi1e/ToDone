@@ -4,6 +4,7 @@ import { formProvider } from '@kit.FormKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { CardServices } from '../application/CardServices';
 import { MatterServices } from '../application/MatterServices';
+import { openPrivacyStatement } from '../application/PrivacyService';
 import { Colors, Radius, Space, TABULAR_NUMS, TypeSize } from '../common/Theme';
 import { DesktopFace } from '../components/Cards';
 import {
@@ -44,6 +45,7 @@ struct WidgetPreview {
   @State private pickingCards: boolean = false;
   @State private query: string = '';
   @State private selection: string[] = [];
+  @State private openingPrivacy: boolean = false;
 
   aboutToAppear(): void {
     const params = this.getUIContext().getRouter().getParams() as WidgetParams | undefined;
@@ -124,6 +126,17 @@ struct WidgetPreview {
       this.getUIContext().getPromptAction().showToast({ message, duration: 1800 });
     } catch (error) {
       console.warn('ToDone 卡片设置提示已过期');
+    }
+  }
+
+  private async viewPrivacyStatement(): Promise<void> {
+    if (this.openingPrivacy) return;
+    this.openingPrivacy = true;
+    try {
+      const message = await openPrivacyStatement(this.context());
+      if (message) this.toast(message);
+    } finally {
+      this.openingPrivacy = false;
     }
   }
 
@@ -443,6 +456,14 @@ struct WidgetPreview {
               .fontSize(14).lineHeight(23).fontColor(Colors.inkSoft)
             this.ButtonLabel('重新读取', true, () => { this.load(); })
           }
+          Column() {
+            Row({ space: 8 }) {
+              Text('隐私声明').fontSize(14).fontColor(Colors.inkSoft).layoutWeight(1)
+              Text('查看  ›').fontSize(13).fontColor(Colors.inkMuted)
+            }.width('100%').constraintSize({ minHeight: 48 }).enabled(!this.openingPrivacy)
+            .onClick(() => { this.viewPrivacyStatement(); })
+          }.width('100%').margin({ top: Space.md }).padding({ top: Space.sm })
+          .border({ width: { top: 1 }, color: Colors.hairline })
         }.width('100%').alignItems(HorizontalAlign.Start)
         .padding({ left: Space.page, right: Space.page, top: Space.md, bottom: Space.page })
       }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Off).clip(true)
